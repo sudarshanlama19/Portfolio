@@ -9,6 +9,7 @@ interface ChatMessage {
   sender: 'user' | 'assistant';
   text: string;
   timestamp: string;
+  source?: 'gemini' | 'fallback' | 'offline';
 }
 
 const INITIAL_MESSAGE: ChatMessage = {
@@ -62,18 +63,33 @@ export const AIPortfolioAssistant: React.FC = () => {
         body: JSON.stringify({ message: query }),
       });
 
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const msg =
+          response.status === 429
+            ? data?.error || 'Too many questions right now. Please wait a moment and try again.'
+            : data?.error || 'The assistant is temporarily unavailable.';
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            sender: 'assistant',
+            text: msg,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            source: 'offline',
+          },
+        ]);
+        return;
       }
 
-      const data = await response.json();
       setMessages((prev) => [
         ...prev,
         {
           id: `assistant-${Date.now()}`,
           sender: 'assistant',
-          text: data.reply || 'I could not load a response right now. You can reach Sudarshan directly on WhatsApp at +977 9744690125.',
+          text: data?.reply || 'I could not load a response right now. You can reach Sudarshan directly on WhatsApp at +977 9744690125.',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          source: data?.source === 'gemini' ? 'gemini' : 'fallback',
         },
       ]);
       if (!isOpen) setHasUnread(true);
@@ -81,10 +97,11 @@ export const AIPortfolioAssistant: React.FC = () => {
       setMessages((prev) => [
         ...prev,
         {
-          id: `err-${Date.now()}`,
+          id: `offline-${Date.now()}`,
           sender: 'assistant',
-          text: 'Sudarshan Lama is studying BIT Semester 1 in Kathmandu (SEE: 3.62 GPA, Grade 12: 2.94 GPA). You can reach him on WhatsApp at +977 9744690125 or via sudarshanlama09@gmail.com.',
+          text: 'The backend assistant is currently offline. Quick summary: Sudarshan Lama is studying BIT Semester 1 in Kathmandu (SEE: 3.62 GPA, Grade 12: 2.94 GPA). Reach him on WhatsApp at +977 9744690125 or via sudarshanlama09@gmail.com.',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          source: 'offline',
         },
       ]);
     } finally {
@@ -168,9 +185,16 @@ export const AIPortfolioAssistant: React.FC = () => {
                     }`}
                   >
                     <p className="whitespace-pre-wrap text-xs sm:text-[13px]">{msg.text}</p>
-                    <span className="text-[10px] block text-right mt-1 opacity-60 font-mono">
-                      {msg.timestamp}
-                    </span>
+                    <div className="flex items-center justify-between gap-3 mt-1 text-[10px] opacity-65 font-mono">
+                      <span>
+                        {msg.source === 'fallback'
+                          ? 'Quick summary'
+                          : msg.source === 'offline'
+                            ? 'Offline fallback'
+                            : ''}
+                      </span>
+                      <span>{msg.timestamp}</span>
+                    </div>
                   </div>
                 </div>
               ))}

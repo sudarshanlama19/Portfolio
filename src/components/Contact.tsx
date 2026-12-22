@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Mail, Github, Linkedin, Instagram, Copy, Check, ArrowUpRight, Settings, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Mail, Github, Linkedin, Instagram, Copy, Check, ArrowUpRight, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { PERSONAL_INFO } from '../data/portfolioData.ts';
-import { sendEmailWithEmailJS, getEmailJSConfig, saveEmailJSConfig, EmailJSConfig } from '../utils/emailService.ts';
+import { sendContactMessage } from '../utils/emailService.ts';
 import { fadeInSlideUp, defaultViewport } from './MotionWrappers.tsx';
 import { Magnetic } from './Magnetic.tsx';
 
@@ -16,71 +16,61 @@ export const Contact: React.FC = () => {
   const [honeypot, setHoneypot] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
-    type: 'success' | 'error';
+    type: 'success' | 'queued' | 'error';
     text: string;
     details?: string;
+    mailtoHref?: string;
   } | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const [showConfig, setShowConfig] = useState(false);
-  const [emailConfig, setEmailConfig] = useState<EmailJSConfig>({
-    serviceId: '',
-    templateId: '',
-    publicKey: '',
-  });
-
-  useEffect(() => {
-    setEmailConfig(getEmailJSConfig());
-  }, []);
-
-  const handleSaveConfig = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveEmailJSConfig(emailConfig);
-    setShowConfig(false);
-    setStatusMessage({
-      type: 'success',
-      text: 'Email settings saved.',
-      details: 'Credentials are stored locally in your browser.',
-    });
+  const buildMailtoHref = () => {
+    const subject = encodeURIComponent(formData.subject || `Message from ${formData.name || 'Visitor'}`);
+    const body = encodeURIComponent(
+      `Hi Sudarshan,\n\nName: ${formData.name}\nEmail: ${formData.email}\n\nMessage:\n${formData.message}`
+    );
+    return `mailto:${PERSONAL_INFO.email}?subject=${subject}&body=${body}`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.message) return;
+    if (!formData.name.trim() || !formData.email.trim() || !formData.message.trim()) return;
 
     setIsSubmitting(true);
     setStatusMessage(null);
 
     try {
-      const timeoutPromise = new Promise<{ success: boolean; method: string; message: string }>((_, reject) =>
-        setTimeout(() => reject(new Error('Network request timed out')), 4500)
-      );
+      const result = await sendContactMessage({
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        subject: formData.subject.trim(),
+        message: formData.message.trim(),
+        botField: honeypot,
+      });
 
-      const result = await Promise.race([
-        sendEmailWithEmailJS({ ...formData, botField: honeypot } as any, emailConfig),
-        timeoutPromise,
-      ]);
-
-      if (result.success) {
+      if (result.emailDelivered) {
         setStatusMessage({
           type: 'success',
           text: 'Message sent.',
-          details: result.message || `Your note has been forwarded to ${PERSONAL_INFO.email}.`,
+          details: result.message,
+        });
+        setFormData({ name: '', email: '', subject: '', message: '' });
+        setHoneypot('');
+      } else {
+        setStatusMessage({
+          type: 'queued',
+          text: 'Saved to encrypted inbox.',
+          details: result.message,
+          mailtoHref: buildMailtoHref(),
         });
         setFormData({ name: '', email: '', subject: '', message: '' });
         setHoneypot('');
       }
-    } catch {
-      const subject = encodeURIComponent(formData.subject || `Message from ${formData.name}`);
-      const body = encodeURIComponent(
-        `Hi Sudarshan,\n\nName: ${formData.name}\nEmail: ${formData.email}\n\nMessage:\n${formData.message}`
-      );
-      window.location.href = `mailto:${PERSONAL_INFO.email}?subject=${subject}&body=${body}`;
-
+    } catch (err) {
       setStatusMessage({
-        type: 'success',
-        text: 'Ready to send in your email app.',
-        details: `Your default email client was opened with your message addressed to ${PERSONAL_INFO.email}.`,
+        type: 'error',
+        text: 'Message could not be sent automatically.',
+        details: (err as Error).message || 'Please try again, or send it directly using your email app or WhatsApp.',
+        mailtoHref: buildMailtoHref(),
       });
     } finally {
       setIsSubmitting(false);
@@ -205,79 +195,39 @@ export const Contact: React.FC = () => {
                   <Mail className="w-4 h-4 text-[#A78BFA]" />
                   <span>Send a direct message</span>
                 </div>
-                <button
-                  onClick={() => setShowConfig(!showConfig)}
-                  className="p-1.5 rounded-lg text-[#9AA6BD] hover:text-[#F5F5F0] transition-colors cursor-pointer"
-                  title="Configure EmailJS delivery"
-                  aria-label="Configure email delivery"
-                >
-                  <Settings className="w-4 h-4" />
-                </button>
               </div>
-
-              {showConfig && (
-                <form onSubmit={handleSaveConfig} className="mb-6 p-4 rounded-xl bg-[#0B1221] border border-[#F5F5F0]/[0.12] space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[#F5F5F0]">EmailJS Settings</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowConfig(false)}
-                      className="text-[#9AA6BD] hover:text-[#F5F5F0] cursor-pointer"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <input
-                      type="text"
-                      value={emailConfig.serviceId}
-                      onChange={(e) => setEmailConfig({ ...emailConfig, serviceId: e.target.value })}
-                      placeholder="Service ID"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121D36] border border-[#F5F5F0]/15 text-xs text-[#F5F5F0] placeholder-[#94A3B8] focus:outline-none focus:border-[#8B5CF6]"
-                    />
-                    <input
-                      type="text"
-                      value={emailConfig.templateId}
-                      onChange={(e) => setEmailConfig({ ...emailConfig, templateId: e.target.value })}
-                      placeholder="Template ID"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121D36] border border-[#F5F5F0]/15 text-xs text-[#F5F5F0] placeholder-[#94A3B8] focus:outline-none focus:border-[#8B5CF6]"
-                    />
-                    <input
-                      type="text"
-                      value={emailConfig.publicKey}
-                      onChange={(e) => setEmailConfig({ ...emailConfig, publicKey: e.target.value })}
-                      placeholder="Public Key"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121D36] border border-[#F5F5F0]/15 text-xs text-[#F5F5F0] placeholder-[#94A3B8] focus:outline-none focus:border-[#8B5CF6]"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="px-3.5 py-1.5 bg-[#8B5CF6] hover:bg-[#7C3AED] text-[#F5F5F0] text-xs font-medium rounded-lg cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </form>
-              )}
 
               {statusMessage && (
                 <div
+                  role="status"
                   className={`mb-5 p-4 rounded-xl border text-sm flex items-start gap-3 ${
                     statusMessage.type === 'success'
-                      ? 'bg-[#172554]/70 border-[#8B5CF6]/40 text-[#F5F5F0]'
-                      : 'bg-red-950/30 border-red-800/50 text-red-200'
+                      ? 'bg-[#172554]/70 border-[#8B5CF6]/45 text-[#F5F5F0]'
+                      : statusMessage.type === 'queued'
+                        ? 'bg-amber-950/30 border-amber-700/45 text-amber-100'
+                        : 'bg-red-950/30 border-red-800/50 text-red-200'
                   }`}
                 >
                   {statusMessage.type === 'success' ? (
                     <CheckCircle2 className="w-4 h-4 text-[#A78BFA] shrink-0 mt-0.5" />
+                  ) : statusMessage.type === 'queued' ? (
+                    <Info className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                   ) : (
                     <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   )}
-                  <div>
+                  <div className="space-y-1.5">
                     <p className="font-medium">{statusMessage.text}</p>
                     {statusMessage.details && (
-                      <p className="text-xs mt-1 text-[#9BA5BA]">{statusMessage.details}</p>
+                      <p className="text-xs text-[#CDD4E2]">{statusMessage.details}</p>
+                    )}
+                    {statusMessage.mailtoHref && (
+                      <a
+                        href={statusMessage.mailtoHref}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C4B5FD] hover:text-[#F5F5F0] underline underline-offset-4 pt-1"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Open in Email App</span>
+                      </a>
                     )}
                   </div>
                 </div>

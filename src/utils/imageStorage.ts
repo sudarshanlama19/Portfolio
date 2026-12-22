@@ -1,43 +1,29 @@
 /**
- * Image storage & compression utility for transparent and standard profile photos.
- * Preserves alpha transparency (PNG) and optimizes file size to prevent quota limits.
+ * Image optimization & server-authenticated upload utility.
+ * Preserves PNG alpha transparency and requires a valid owner Bearer session
+ * for persistent upload and reset operations.
  */
 import { apiUrl } from './api.ts';
 
-const STORAGE_KEY = 'sudarshan_custom_profile_photo';
-const DB_NAME = 'sudarshan_portfolio_db';
-const STORE_NAME = 'profile_photos';
-
-// Open IndexedDB database
-function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      reject(new Error('IndexedDB not supported'));
-      return;
-    }
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-// Compress and preserve transparency using HTML5 canvas
+/**
+ * Compress and resize an image in the browser while preserving transparency
+ * for PNG/WebP images.
+ */
 export function compressImage(file: File, maxDimension = 900): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
     reader.onload = (e) => {
+      const sourceDataUrl = e.target?.result;
+      if (typeof sourceDataUrl !== 'string') {
+        reject(new Error('Invalid image content.'));
+        return;
+      }
+
       const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
       img.onload = () => {
         let { width, height } = img;
-
         if (width > maxDimension || height > maxDimension) {
           if (width > height) {
             height = Math.round((height * maxDimension) / width);
@@ -54,102 +40,95 @@ export function compressImage(file: File, maxDimension = 900): Promise<string> {
         const ctx = canvas.getContext('2d');
 
         if (!ctx) {
-          resolve(e.target?.result as string);
+          resolve(sourceDataUrl);
           return;
         }
 
-        // Clear canvas with transparent pixels (critical for background-removed photos)
+        // Preserve transparent alpha channel for PNG/WebP portraits
         ctx.clearRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Export as PNG to preserve transparent background
-        const dataUrl = canvas.toDataURL('image/png', 0.92);
+        const targetMime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+        const dataUrl =
+          targetMime === 'image/jpeg'
+            ? canvas.toDataURL('image/jpeg', 0.88)
+            : canvas.toDataURL('image/png');
         resolve(dataUrl);
       };
-      img.src = e.target?.result as string;
+      img.src = sourceDataUrl;
     };
     reader.readAsDataURL(file);
   });
 }
 
-// Save photo to both LocalStorage and IndexedDB, plus sync with server
-export async function saveProfilePhoto(dataUrl: string): Promise<boolean> {
-  let savedLocally = false;
-
-  // 1. Try LocalStorage
-  try {
-    localStorage.setItem(STORAGE_KEY, dataUrl);
-    savedLocally = true;
-  } catch (err) {
-    console.warn('LocalStorage quota limit reached, relying on IndexedDB fallback:', err);
+/**
+ * Upload the profile photo to the authenticated backend storage endpoint.
+ */
+export async function saveProfilePhoto(
+  dataUrl: string,
+  sessionToken: string
+): Promise<{ success: boolean; storage: string; updatedAt?: string }> {
+  if (!sessionToken) {
+    throw new Error('Owner sign-in is required to update the profile photo.');
   }
 
-  // 2. Try IndexedDB (virtually unlimited capacity)
-  try {
-    const db = await openDB();
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    store.put(dataUrl, 'current_photo');
-    savedLocally = true;
-  } catch (idbErr) {
-    console.warn('IndexedDB write error:', idbErr);
+  const res = await fetch(apiUrl('/api/upload-profile'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${sessionToken}`,
+    },
+    body: JSON.stringify({ imageBase64: dataUrl }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Upload failed (HTTP ${res.status}).`);
   }
 
-  // 3. Sync to server backend
-  try {
-    fetch(apiUrl('/api/upload-profile'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: dataUrl }),
-    }).catch(() => {
-      // Background sync, non-blocking
-    });
-  } catch (_) {
-    // Non-blocking
-  }
-
-  return savedLocally;
+  return {
+    success: true,
+    storage: typeof data.storage === 'string' ? data.storage : 'server',
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+  };
 }
 
-// Load saved profile photo from LocalStorage or IndexedDB
-export async function loadSavedProfilePhoto(): Promise<string | null> {
-  // 1. Check LocalStorage first
-  try {
-    const local = localStorage.getItem(STORAGE_KEY);
-    if (local) return local;
-  } catch (_) {}
+/**
+ * Reset the server-stored profile photo back to the bundled portfolio asset.
+ */
+export async function resetProfilePhoto(sessionToken: string): Promise<void> {
+  if (!sessionToken) {
+    throw new Error('Owner sign-in is required to reset the profile photo.');
+  }
 
-  // 2. Check IndexedDB
+  const res = await fetch(apiUrl('/api/upload-profile/reset'), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Reset failed (HTTP ${res.status}).`);
+  }
+}
+
+/**
+ * Fetch the authoritative profile photo from the backend API.
+ * Returns null cleanly when static-only hosting or offline.
+ */
+export async function fetchServerProfilePhoto(): Promise<string | null> {
   try {
-    const db = await openDB();
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get('current_photo');
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
-    });
-  } catch (_) {
+    const res = await fetch(apiUrl('/api/upload-profile'));
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.image === 'string' && data.image.startsWith('data:image/')
+      ? data.image
+      : null;
+  } catch {
     return null;
   }
-}
-
-// Clear custom profile photo
-export async function resetProfilePhoto(): Promise<void> {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch (_) {}
-
-  try {
-    const db = await openDB();
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    store.delete('current_photo');
-  } catch (_) {}
-
-  try {
-    fetch(apiUrl('/api/upload-profile/reset'), { method: 'POST' }).catch(() => {});
-  } catch (_) {}
 }

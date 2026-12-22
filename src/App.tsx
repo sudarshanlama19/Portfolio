@@ -18,6 +18,7 @@ import { SectionDivider } from './components/SectionDivider.tsx';
 import { InteractiveScene3D } from './components/InteractiveScene3D.tsx';
 import { ScrollProgress } from './components/ScrollProgress.tsx';
 import { OwnerAuthModal } from './components/OwnerAuthModal.tsx';
+import { OwnerDashboardModal } from './components/OwnerDashboardModal.tsx';
 import { ResumeModal } from './components/ResumeModal.tsx';
 import { CustomCursor } from './components/CustomCursor.tsx';
 import { AIPortfolioAssistant } from './components/AIPortfolioAssistant.tsx';
@@ -25,8 +26,7 @@ import { CinematicIntro } from './components/CinematicIntro.tsx';
 import { DigitalIdentityCard } from './components/DigitalIdentityCard.tsx';
 import { OwnerProvider } from './context/OwnerContext.tsx';
 import { PERSONAL_INFO } from './data/portfolioData.ts';
-import { loadSavedProfilePhoto } from './utils/imageStorage.ts';
-import { apiUrl } from './utils/api.ts';
+import { fetchServerProfilePhoto } from './utils/imageStorage.ts';
 
 function PortfolioApp() {
   const [profilePhoto, setProfilePhoto] = useState<string>(PERSONAL_INFO.profileImage);
@@ -44,25 +44,17 @@ function PortfolioApp() {
       // Ignore storage access errors
     }
 
+    let cancelled = false;
     (async () => {
-      try {
-        const saved = await loadSavedProfilePhoto();
-        if (saved) {
-          setProfilePhoto(saved);
-          return;
-        }
-
-        const res = await fetch(apiUrl('/api/upload-profile'));
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.image && typeof data.image === 'string') {
-            setProfilePhoto(data.image);
-          }
-        }
-      } catch {
-        // Static-only hosting or offline backend gracefully uses bundled portrait
+      const serverPhoto = await fetchServerProfilePhoto();
+      if (!cancelled && serverPhoto) {
+        setProfilePhoto(serverPhoto);
       }
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
@@ -129,6 +121,11 @@ function PortfolioApp() {
       />
 
       <OwnerAuthModal />
+
+      <OwnerDashboardModal
+        profilePhoto={profilePhoto}
+        onProfilePhotoChange={setProfilePhoto}
+      />
     </div>
   );
 }

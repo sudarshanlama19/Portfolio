@@ -1,12 +1,14 @@
 import React from 'react';
-import { ArrowUp, Github, Linkedin, Instagram, Mail } from 'lucide-react';
+import { ArrowUp, Github, Linkedin, Instagram, Mail, Lock } from 'lucide-react';
 import { PERSONAL_INFO } from '../data/portfolioData.ts';
+import { useOwner } from '../context/OwnerContext.tsx';
 
 interface FooterProps {
   onReplayIntro?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({ onReplayIntro }) => {
+  const { isOwner, openAuthModal, openDashboard } = useOwner();
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -101,6 +103,14 @@ export const Footer: React.FC<FooterProps> = ({ onReplayIntro }) => {
                 Replay intro
               </button>
             )}
+            <button
+              onClick={isOwner ? openDashboard : openAuthModal}
+              className="inline-flex items-center gap-1 text-[#9AA6BD] hover:text-[#F5F5F0] transition-colors cursor-pointer"
+              aria-label={isOwner ? 'Open owner dashboard' : 'Owner sign in'}
+            >
+              <Lock className="w-3 h-3" />
+              <span>{isOwner ? 'Dashboard' : 'Owner'}</span>
+            </button>
             <span>Kathmandu, Nepal</span>
           </div>
         </div>
