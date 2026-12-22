@@ -1,550 +1,576 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   ExternalLink,
   Play,
   Github,
   Gamepad2,
   Monitor,
-  CheckCircle,
-  Sparkles,
-  Code2,
   RefreshCw,
   Layers,
-  ArrowUpRight,
+  Code2,
+  Sparkles,
   Smartphone,
   Tablet,
   Laptop,
   RotateCcw,
   Lock,
-  Maximize2,
-  Clock
+  Terminal,
+  Cpu,
+  X,
 } from 'lucide-react';
-import { FEATURED_PROJECT, PERSONAL_INFO } from '../data/portfolioData.ts';
-import { staggerContainer, fadeInSlideUp, fadeInScale, defaultViewport } from './MotionWrappers.tsx';
+import { FEATURED_PROJECT, PROJECTS_GALLERY } from '../data/portfolioData.ts';
+import type { Project } from '../types.ts';
+import { fadeInSlideUp, defaultViewport } from './MotionWrappers.tsx';
+import { Magnetic } from './Magnetic.tsx';
 
-export const Projects: React.FC = () => {
-  const [showLiveEmbed, setShowLiveEmbed] = useState<boolean>(false);
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-  const [previewOrientation, setPreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
-  const [iframeKey, setIframeKey] = useState<number>(1);
+interface ProjectCardProps {
+  project: Project;
+  onOpenPreview: (project: Project) => void;
+}
 
-  // Interactive 3D tilt and lift state for project cards
-  const [isCardHovered, setIsCardHovered] = useState<boolean>(false);
-  const [tiltAngles, setTiltAngles] = useState<{ rotateX: number; rotateY: number }>({ rotateX: 0, rotateY: 0 });
-  const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+const CARD_MAX_TILT = 4.2;
+const CARD_LERP = 0.12;
 
-  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
+const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenPreview }) => {
+  const readingTimeDisplay = project.readingTime || `${project.estimatedMinutes || 3} min read`;
+  const hasLiveUrl = Boolean(project.liveUrl && project.liveUrl !== '#');
 
-    // Calculate normalized offset from center: -0.5 to 0.5
-    const xPct = mouseX / width - 0.5;
-    const yPct = mouseY / height - 0.5;
+  const cardRef = useRef<HTMLElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const spotlightRef = useRef<HTMLDivElement>(null);
+  const [isFinePointer, setIsFinePointer] = useState(false);
 
-    // Subtle tilt: max ~5 degrees tilt along X and Y axes
-    setTiltAngles({
-      rotateX: -yPct * 6,
-      rotateY: xPct * 6,
-    });
-    setCursorPos({ x: mouseX, y: mouseY });
+  const targetRef = useRef({ nx: 0, ny: 0, px: 50, py: 50, hover: 0 });
+  const currentRef = useRef({ nx: 0, ny: 0, px: 50, py: 50, hover: 0 });
+  const hoveredRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const fineMq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setIsFinePointer(fineMq.matches && !reducedMq.matches);
+    update();
+    fineMq.addEventListener?.('change', update);
+    reducedMq.addEventListener?.('change', update);
+    return () => {
+      fineMq.removeEventListener?.('change', update);
+      reducedMq.removeEventListener?.('change', update);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const stepFrame = () => {
+    const c = currentRef.current;
+    const t = targetRef.current;
+
+    c.nx += (t.nx - c.nx) * CARD_LERP;
+    c.ny += (t.ny - c.ny) * CARD_LERP;
+    c.px += (t.px - c.px) * CARD_LERP;
+    c.py += (t.py - c.py) * CARD_LERP;
+    c.hover += (t.hover - c.hover) * CARD_LERP;
+
+    const rotateY = c.nx * 2 * CARD_MAX_TILT;
+    const rotateX = -c.ny * 2 * CARD_MAX_TILT;
+
+    if (cardRef.current) {
+      cardRef.current.style.transform = `perspective(1200px) rotateX(${rotateX.toFixed(
+        3
+      )}deg) rotateY(${rotateY.toFixed(3)}deg) translate3d(0, ${(-c.hover * 3).toFixed(2)}px, 0)`;
+      const sx = -c.nx * 14;
+      const sy = 14 + c.ny * 10;
+      const alpha = c.hover * 0.16;
+      cardRef.current.style.boxShadow = `${sx.toFixed(1)}px ${sy.toFixed(
+        1
+      )}px 42px -12px rgba(139, 92, 246, ${alpha.toFixed(3)}), 0 18px 38px -18px rgba(0, 0, 0, ${(
+        0.35 +
+        c.hover * 0.2
+      ).toFixed(2)})`;
+    }
+
+    if (imgRef.current) {
+      const ix = -c.nx * 10;
+      const iy = -c.ny * 8;
+      const scale = 1 + c.hover * 0.035;
+      imgRef.current.style.transform = `translate3d(${ix.toFixed(2)}px, ${iy.toFixed(
+        2
+      )}px, 0) scale(${scale.toFixed(3)})`;
+    }
+
+    if (spotlightRef.current) {
+      spotlightRef.current.style.opacity = (c.hover * 0.85).toFixed(3);
+      spotlightRef.current.style.background = `radial-gradient(420px circle at ${c.px.toFixed(
+        1
+      )}% ${c.py.toFixed(1)}%, rgba(139, 92, 246, 0.16) 0%, rgba(139, 92, 246, 0.04) 40%, transparent 72%)`;
+    }
+
+    const settled =
+      !hoveredRef.current &&
+      Math.abs(t.nx - c.nx) < 0.001 &&
+      Math.abs(t.ny - c.ny) < 0.001 &&
+      Math.abs(t.hover - c.hover) < 0.002;
+
+    if (settled) {
+      c.nx = 0;
+      c.ny = 0;
+      c.hover = 0;
+      if (cardRef.current) {
+        cardRef.current.style.transform = '';
+        cardRef.current.style.boxShadow = '';
+      }
+      if (imgRef.current) imgRef.current.style.transform = '';
+      if (spotlightRef.current) spotlightRef.current.style.opacity = '0';
+      rafRef.current = null;
+      return;
+    }
+
+    rafRef.current = window.requestAnimationFrame(stepFrame);
   };
 
-  const handleCardMouseEnter = () => {
-    setIsCardHovered(true);
+  const ensureLoop = () => {
+    if (rafRef.current === null && typeof window !== 'undefined') {
+      rafRef.current = window.requestAnimationFrame(stepFrame);
+    }
   };
 
-  const handleCardMouseLeave = () => {
-    setIsCardHovered(false);
-    setTiltAngles({ rotateX: 0, rotateY: 0 });
+  const updatePointer = (e: React.PointerEvent<HTMLElement>) => {
+    if (!cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    targetRef.current.nx = rx - 0.5;
+    targetRef.current.ny = ry - 0.5;
+    targetRef.current.px = rx * 100;
+    targetRef.current.py = ry * 100;
   };
 
-  // Helper to format estimated reading time
-  const getReadingTimeDisplay = (project: typeof FEATURED_PROJECT) => {
-    return project.readingTime || `${project.estimatedMinutes || 3} min read`;
+  const handlePointerEnter = (e: React.PointerEvent<HTMLElement>) => {
+    if (!isFinePointer || e.pointerType !== 'mouse') return;
+    hoveredRef.current = true;
+    targetRef.current.hover = 1;
+    updatePointer(e);
+    ensureLoop();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!isFinePointer || e.pointerType !== 'mouse') return;
+    if (!hoveredRef.current) {
+      hoveredRef.current = true;
+      targetRef.current.hover = 1;
+    }
+    updatePointer(e);
+    ensureLoop();
+  };
+
+  const handlePointerLeave = () => {
+    hoveredRef.current = false;
+    targetRef.current.nx = 0;
+    targetRef.current.ny = 0;
+    targetRef.current.hover = 0;
+    ensureLoop();
   };
 
   return (
-    <section id="projects" className="py-24 relative bg-[#090F1C]/70 scroll-mt-8">
-      {/* Anchor for backward compatibility with #websites */}
-      <div id="websites" className="absolute -top-10" />
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={defaultViewport}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+      style={{ perspective: '1200px' }}
+    >
+      <article
+        ref={cardRef}
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        className="group relative rounded-2xl bg-[#121D36] border border-[#F5F5F0]/[0.11] hover:border-[#8B5CF6]/45 transition-colors duration-300 overflow-hidden will-change-transform"
+        style={{ transformStyle: 'preserve-3d' }}
+      >
+        {/* Subtle cursor-following purple light */}
+        <div
+          ref={spotlightRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 opacity-0 will-change-[opacity]"
+        />
 
-      <div className="max-w-7xl mx-auto px-6 md:px-10">
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={defaultViewport}
-          variants={staggerContainer}
-        >
-          {/* Section Header with Intersection-Observer Slide Up */}
-          <motion.div
-            className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12"
-            variants={fadeInSlideUp}
-            viewport={defaultViewport}
-          >
-            <div>
-              <span className="text-xs font-semibold tracking-widest uppercase text-blue-400 block mb-2">
-                Production Release & Interactive Games
-              </span>
-              <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold font-display uppercase tracking-tight text-white">
-                FEATURED PROJECTS & LIVE WEBSITES
-              </h2>
-              <div className="w-16 h-1 bg-blue-600 mt-4 rounded-full" />
+        <div className="relative z-20 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          {/* Visual Showcase */}
+          <div className="lg:col-span-7 relative bg-[#0B1221] overflow-hidden min-h-[260px]">
+            <img
+              ref={imgRef}
+              src={project.image}
+              alt={project.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center will-change-transform transition-transform duration-300 ease-out"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0B1221]/70 via-transparent to-transparent pointer-events-none" />
+          </div>
+
+          {/* Details Column */}
+          <div className="lg:col-span-5 p-7 sm:p-9 flex flex-col justify-between">
+            <div className="transition-transform duration-300 ease-out group-hover:-translate-y-0.5">
+              {/* Quiet unboxed metadata */}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#9AA6BD] mb-3">
+                <span className="font-mono tabular-nums text-[#A78BFA]">{project.number}</span>
+                <span aria-hidden="true">·</span>
+                <span>{project.category}</span>
+                <span aria-hidden="true">·</span>
+                <span>{readingTimeDisplay}</span>
+              </div>
+
+              <h3 className="text-2xl sm:text-3xl font-display font-medium text-[#F5F5F0] tracking-tight group-hover:text-white transition-colors">
+                {project.title}
+              </h3>
+              <p className="text-sm text-[#B4A0FB] mt-1">
+                {project.subtitle}
+              </p>
+
+              <p className="mt-4 text-sm text-[#CDD4E2] leading-relaxed">
+                {project.description}
+              </p>
+
+              <ul className="mt-5 pt-5 border-t border-[#F5F5F0]/[0.1] space-y-2 text-sm text-[#A8B3C8]">
+                {project.features.map((feature, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="w-1 h-1 rounded-full bg-[#8B5CF6] mt-2 shrink-0" aria-hidden="true" />
+                    <span>{feature}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="mt-5 pt-4 border-t border-[#F5F5F0]/[0.1] text-xs font-mono text-[#A8B3C8] leading-relaxed">
+                {project.technologies.join(' · ')}
+              </p>
             </div>
 
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-950/60 border border-blue-800/40 text-blue-300 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Live Deployment</span>
-            </div>
-          </motion.div>
-
-          {/* Sole Featured Project: GameHub Arcade with Intersection-Observer Reveal & Interactive 3D Tilt / Lift */}
-          <motion.div
-            variants={fadeInScale}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.15, margin: '-40px 0px' }}
-            className="perspective-[1200px]"
-          >
-            <motion.div
-              onMouseMove={handleCardMouseMove}
-              onMouseEnter={handleCardMouseEnter}
-              onMouseLeave={handleCardMouseLeave}
-              animate={{
-                rotateX: tiltAngles.rotateX,
-                rotateY: tiltAngles.rotateY,
-                y: isCardHovered ? -10 : 0,
-                scale: isCardHovered ? 1.012 : 1,
-              }}
-              transition={{
-                type: 'spring',
-                stiffness: 280,
-                damping: 24,
-                mass: 0.6,
-              }}
-              style={{
-                transformStyle: 'preserve-3d',
-              }}
-              className="group relative rounded-3xl bg-[#0D1525] border border-blue-900/50 hover:border-blue-500/70 transition-colors duration-300 overflow-hidden shadow-2xl hover:shadow-[0_24px_60px_-12px_rgba(37,99,235,0.25)] p-6 md:p-10 cursor-pointer"
-            >
-              {/* Dynamic Interactive Sheen Spotlight */}
-              {isCardHovered && (
-                <div
-                  className="pointer-events-none absolute -inset-px rounded-3xl opacity-100 transition-opacity duration-300 z-10"
-                  style={{
-                    background: `radial-gradient(600px circle at ${cursorPos.x}px ${cursorPos.y}px, rgba(59, 130, 246, 0.12), transparent 50%)`,
-                  }}
-                />
+            {/* Actions */}
+            <div className="mt-7 flex flex-wrap items-center gap-2.5">
+              {hasLiveUrl && (
+                <Magnetic strength={0.2}>
+                  <a
+                    href={project.liveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#8B5CF6] hover:bg-[#7C3AED] active:scale-[0.97] text-[#F5F5F0] rounded-lg text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A78BFA]"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Launch</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </Magnetic>
               )}
-            {/* Project Header Info Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-white/10 text-xs text-slate-400">
-              <div className="flex items-center gap-2 text-cyan-300 font-semibold">
-                <Gamepad2 className="w-4 h-4 text-cyan-400" />
-                <span>Interactive Web Arcade Platform</span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-slate-400">
-                {/* Estimated Reading Time Display */}
-                <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-950/60 border border-cyan-800/40 text-cyan-300 font-medium shadow-sm"
-                  title="Estimated reading time"
+
+              {hasLiveUrl && (
+                <button
+                  onClick={() => onOpenPreview(project)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-transparent hover:bg-[#F5F5F0]/[0.07] active:scale-[0.97] text-[#F5F5F0] border border-[#F5F5F0]/20 hover:border-[#8B5CF6]/50 text-xs font-medium transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span>{getReadingTimeDisplay(FEATURED_PROJECT)}</span>
-                </div>
-                <span className="hidden sm:inline text-slate-600">•</span>
-                <span className="hidden sm:inline">Vite + Canvas Engine</span>
-                <span className="hidden sm:inline text-slate-600">•</span>
-                <span className="hidden sm:inline text-emerald-400 font-medium">Production Release</span>
-              </div>
-            </div>
+                  <Monitor className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <span>Preview</span>
+                </button>
+              )}
 
-            <motion.div
-              className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center"
-              variants={staggerContainer}
-              viewport={defaultViewport}
-            >
-              {/* Visual Showcase with Intersection-Observer Slide Up */}
-              <motion.div className="lg:col-span-7 overflow-hidden rounded-2xl relative" variants={fadeInSlideUp}>
-                <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-slate-900 border border-white/10 shadow-2xl">
-                  <img
-                    src={FEATURED_PROJECT.image}
-                    alt={FEATURED_PROJECT.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center transform group-hover:scale-104 transition-transform duration-700 ease-out"
-                  />
-                  {/* Gradient scrim */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent opacity-80" />
-
-                  {/* Badge floating */}
-                  <div className="absolute top-4 left-4 flex items-center gap-2 flex-wrap">
-                    <div className="px-3.5 py-1.5 rounded-xl bg-black/85 backdrop-blur-md border border-white/15 text-xs font-bold text-cyan-300 flex items-center gap-2">
-                      <Gamepad2 className="w-4 h-4 text-cyan-400" />
-                      <span>FLAGSHIP ARCADE PLATFORM</span>
-                    </div>
-                    <div className="hidden sm:flex px-2.5 py-1.5 rounded-xl bg-black/85 backdrop-blur-md border border-white/15 text-xs font-medium text-slate-200 items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>{getReadingTimeDisplay(FEATURED_PROJECT)}</span>
-                    </div>
-                  </div>
-
-                  {/* Live Link Badge */}
+              {project.githubUrl && (
+                <Magnetic strength={0.2}>
                   <a
-                    href={FEATURED_PROJECT.liveUrl}
+                    href={project.githubUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="absolute top-4 right-4 px-3.5 py-1.5 rounded-xl bg-blue-600/90 hover:bg-blue-500 backdrop-blur-md text-xs font-bold text-white shadow-lg flex items-center gap-1.5 transition-all hover:scale-105"
-                  >
-                    <span>Visit Live Site</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-
-                  {/* Action Bar at Bottom of Image */}
-                  <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between p-3.5 rounded-xl bg-black/90 backdrop-blur-md border border-white/10 text-xs">
-                    <span className="text-slate-300 font-medium">
-                      Hosted at gamehub-4909.ai.studio
-                    </span>
-                    <a
-                      href={FEATURED_PROJECT.liveUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-cyan-300 hover:text-white font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <span>Launch App</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* Information Column */}
-              <motion.div className="lg:col-span-5 flex flex-col justify-center space-y-4" variants={fadeInSlideUp}>
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
-                    <span className="text-xs font-semibold text-blue-400 uppercase tracking-widest">
-                      {FEATURED_PROJECT.subtitle}
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[11px] font-medium"
-                      title="Estimated content reading time"
-                    >
-                      <Clock className="w-3 h-3 text-cyan-400 shrink-0" />
-                      <span>{getReadingTimeDisplay(FEATURED_PROJECT)}</span>
-                    </span>
-                  </div>
-                  <h3 className="text-3xl sm:text-4xl font-bold font-display text-white group-hover:text-blue-300 transition-colors">
-                    {FEATURED_PROJECT.title}
-                  </h3>
-                </div>
-
-                <p className="text-sm sm:text-base text-slate-300 leading-relaxed font-sans">
-                  {FEATURED_PROJECT.description}
-                </p>
-
-                {/* Feature Highlights */}
-                <div className="space-y-2 pt-2 border-t border-white/5 text-xs sm:text-sm text-slate-300">
-                  {FEATURED_PROJECT.features.map((feature, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5">
-                      <CheckCircle className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                      <span>{feature}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Technologies */}
-                <div className="pt-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">
-                    Technologies Used
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {FEATURED_PROJECT.technologies.map((tech, tIdx) => (
-                      <span
-                        key={tIdx}
-                        className="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700/80 text-cyan-300 font-medium"
-                      >
-                        {tech}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="pt-3 flex flex-wrap items-center gap-3">
-                  <a
-                    href={FEATURED_PROJECT.liveUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30 transition-all hover:scale-102 active:scale-95"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Launch Website</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-
-                  <button
-                    onClick={() => setShowLiveEmbed(true)}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
-                  >
-                    <Monitor className="w-4 h-4 text-cyan-400" />
-                    <span>In-App Preview</span>
-                  </button>
-
-                  <a
-                    href={FEATURED_PROJECT.githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-2.5 rounded-xl bg-white/5 hover:bg-blue-600 text-slate-300 hover:text-white border border-white/10 transition-colors"
+                    className={`inline-flex items-center gap-2 rounded-lg active:scale-[0.97] transition-all whitespace-nowrap ${
+                      hasLiveUrl
+                        ? 'p-2.5 bg-transparent hover:bg-[#F5F5F0]/[0.07] text-[#CDD4E2] hover:text-[#F5F5F0] border border-[#F5F5F0]/15'
+                        : 'px-4 py-2.5 bg-[#8B5CF6] hover:bg-[#7C3AED] text-[#F5F5F0] text-xs font-semibold'
+                    }`}
                     aria-label="GitHub Repository"
                     title="View Source on GitHub"
                   >
                     <Github className="w-4 h-4" />
+                    {!hasLiveUrl && <span>View on GitHub</span>}
                   </a>
-                </div>
-              </motion.div>
-            </motion.div>
-          </motion.div>
+                </Magnetic>
+              )}
+            </div>
+          </div>
+        </div>
+      </article>
+    </motion.div>
+  );
+};
+
+export const Projects: React.FC = () => {
+  const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [showLiveEmbed, setShowLiveEmbed] = useState<boolean>(false);
+  const [previewProject, setPreviewProject] = useState<Project>(FEATURED_PROJECT);
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [previewOrientation, setPreviewOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [iframeKey, setIframeKey] = useState<number>(1);
+
+  const categories = [
+    { id: 'All', label: 'All', icon: Layers },
+    { id: 'HTML', label: 'HTML', icon: Code2 },
+    { id: 'CSS', label: 'CSS', icon: Sparkles },
+    { id: 'JavaScript', label: 'JavaScript', icon: Code2 },
+    { id: 'C', label: 'C', icon: Terminal },
+    { id: 'AI', label: 'AI', icon: Sparkles },
+    { id: 'Web Development', label: 'Web Dev', icon: Monitor },
+    { id: 'Algorithms', label: 'Algorithms', icon: Cpu },
+  ];
+
+  const matchesCategory = (project: Project, catId: string) => {
+    if (catId === 'All') return true;
+    const lower = catId.toLowerCase();
+    if (project.category.toLowerCase() === lower) return true;
+    if (project.tags && project.tags.some((t) => t.toLowerCase() === lower)) return true;
+    if (project.technologies.some((tech) => tech.toLowerCase().includes(lower))) return true;
+    return false;
+  };
+
+  const filteredProjects = PROJECTS_GALLERY.filter((p) => matchesCategory(p, activeCategory));
+
+  const getCategoryCount = (catId: string) =>
+    PROJECTS_GALLERY.filter((p) => matchesCategory(p, catId)).length;
+
+  const handleOpenPreview = (project: Project) => {
+    if (!project.liveUrl || project.liveUrl === '#') return;
+    setPreviewProject(project);
+    setShowLiveEmbed(true);
+  };
+
+  return (
+    <section
+      id="projects"
+      className="py-24 md:py-28 relative bg-[#0F182D] border-y border-[#F5F5F0]/[0.08] scroll-mt-10"
+    >
+      <div id="websites" className="absolute -top-10" />
+
+      <div className="max-w-6xl mx-auto px-6 md:px-10">
+        {/* Section Header */}
+        <motion.div
+          initial="hidden"
+          whileInView="visible"
+          viewport={defaultViewport}
+          variants={fadeInSlideUp}
+          className="max-w-2xl mb-12"
+        >
+          <p className="text-sm font-medium text-[#B4A0FB] mb-2">
+            Selected work
+          </p>
+          <h2 className="text-3xl sm:text-4xl font-display font-medium tracking-tight text-[#F5F5F0]">
+            Projects
+          </h2>
+          <p className="mt-3 text-sm sm:text-base text-[#A8B3C8]">
+            A featured build I keep refining as I learn more about front-end engineering and interactive browser apps.
+          </p>
         </motion.div>
 
-          {/* LIVE MULTI-DEVICE WEBSITE PREVIEWS MODAL (DESKTOP, TABLET, MOBILE) */}
-          {showLiveEmbed && (
-            <div
+        {/* Category Filter Controls (hidden when only one project is displayed) */}
+        {PROJECTS_GALLERY.length > 1 && (
+          <div className="mb-10 flex flex-wrap items-center gap-1.5">
+            {categories.map((cat) => {
+              const Icon = cat.icon;
+              const isActive = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#8B5CF6] text-[#F5F5F0]'
+                      : 'bg-[#121D36] text-[#A8B3C8] hover:text-[#F5F5F0] border border-[#F5F5F0]/[0.1]'
+                  }`}
+                  aria-pressed={isActive}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{cat.label}</span>
+                  <span className="font-mono text-[11px] opacity-85">{getCategoryCount(cat.id)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Project Card(s) */}
+        <div className="space-y-10">
+          <AnimatePresence mode="popLayout">
+            {filteredProjects.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                onOpenPreview={handleOpenPreview}
+              />
+            ))}
+          </AnimatePresence>
+        </div>
+
+        {/* Multi-device Live Preview Modal */}
+        <AnimatePresence>
+          {showLiveEmbed && previewProject.liveUrl && (
+            <motion.div
               role="dialog"
               aria-modal="true"
               aria-labelledby="preview-title"
-              className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/92 backdrop-blur-2xl"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/88 backdrop-blur-md"
               onClick={() => setShowLiveEmbed(false)}
             >
-              <div
-                className="relative w-full max-w-7xl h-[94vh] bg-[#0A0F1D] border border-blue-900/70 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+              <motion.div
+                initial={{ opacity: 0, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.97 }}
+                transition={{ duration: 0.2 }}
+                className="relative w-full max-w-6xl h-[92vh] bg-[#0B1221] border border-[#F5F5F0]/15 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >
-                {/* Modal Top Control Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-6 bg-[#060A13] border-b border-white/10 shrink-0">
-                  {/* Left: Project Branding */}
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-800/40 text-cyan-400">
-                      <Gamepad2 className="w-4 h-4" />
-                    </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-5 bg-[#080E1A] border-b border-[#F5F5F0]/[0.1] shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <Gamepad2 className="w-4 h-4 text-[#B4A0FB]" />
                     <div>
-                      <h4 id="preview-title" className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                        <span>GameHub Arcade — Live Platform</span>
-                        <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/40">
-                          Active Sandbox
-                        </span>
+                      <h4 id="preview-title" className="text-xs sm:text-sm font-medium text-[#F5F5F0]">
+                        {previewProject.title}
                       </h4>
-                      <span className="text-[11px] text-slate-400">
-                        gamehub-4909.ai.studio
+                      <span className="text-[11px] text-[#9AA6BD] font-mono">
+                        {previewProject.liveUrl}
                       </span>
                     </div>
                   </div>
 
-                  {/* Middle: Interactive Device Switcher Tabs */}
-                  <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-inner">
-                    <button
-                      onClick={() => setPreviewDevice('desktop')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                        previewDevice === 'desktop'
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                      }`}
-                      title="Desktop Preview (1280px)"
-                    >
-                      <Laptop className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Desktop</span>
-                    </button>
-
-                    <button
-                      onClick={() => setPreviewDevice('tablet')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                        previewDevice === 'tablet'
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                      }`}
-                      title="Tablet Frame Preview (768px)"
-                    >
-                      <Tablet className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Tablet</span>
-                    </button>
-
-                    <button
-                      onClick={() => setPreviewDevice('mobile')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                        previewDevice === 'mobile'
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                      }`}
-                      title="Mobile Frame Preview (375px)"
-                    >
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Mobile</span>
-                    </button>
+                  <div className="flex items-center gap-1 p-1 rounded-lg bg-[#121D36] border border-[#F5F5F0]/[0.1]">
+                    {[
+                      { id: 'desktop' as const, label: 'Desktop', icon: Laptop },
+                      { id: 'tablet' as const, label: 'Tablet', icon: Tablet },
+                      { id: 'mobile' as const, label: 'Mobile', icon: Smartphone },
+                    ].map((d) => {
+                      const Icon = d.icon;
+                      return (
+                        <button
+                          key={d.id}
+                          onClick={() => setPreviewDevice(d.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            previewDevice === d.id
+                              ? 'bg-[#8B5CF6] text-[#F5F5F0]'
+                              : 'text-[#A8B3C8] hover:text-[#F5F5F0]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{d.label}</span>
+                        </button>
+                      );
+                    })}
 
                     {previewDevice !== 'desktop' && (
                       <button
                         onClick={() =>
                           setPreviewOrientation((prev) => (prev === 'portrait' ? 'landscape' : 'portrait'))
                         }
-                        className="p-1.5 rounded-xl text-slate-400 hover:text-cyan-300 hover:bg-slate-800 text-xs transition-colors cursor-pointer ml-1"
-                        title={`Rotate Device (${previewOrientation})`}
+                        className="p-1.5 rounded-md text-[#A8B3C8] hover:text-[#F5F5F0] cursor-pointer"
+                        title={`Rotate (${previewOrientation})`}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
 
-                  {/* Right: Actions */}
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setIframeKey((k) => k + 1)}
-                      className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 text-xs transition-colors cursor-pointer"
-                      title="Reload Live Preview"
+                      className="p-2 rounded-lg bg-[#121D36] hover:bg-[#172554] text-[#CDD4E2] border border-[#F5F5F0]/15 cursor-pointer"
+                      title="Reload preview"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                     </button>
 
                     <a
-                      href={FEATURED_PROJECT.liveUrl}
+                      href={previewProject.liveUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold shadow-md active:scale-95"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#8B5CF6] hover:bg-[#7C3AED] text-[#F5F5F0] rounded-lg text-xs font-medium"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Open Full Tab</span>
+                      <span className="hidden sm:inline">Open tab</span>
                     </a>
 
                     <button
                       onClick={() => setShowLiveEmbed(false)}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-semibold cursor-pointer"
+                      className="p-2 rounded-lg bg-[#121D36] hover:bg-[#172554] text-[#CDD4E2] border border-[#F5F5F0]/15 cursor-pointer"
+                      aria-label="Close preview"
                     >
-                      Close
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                {/* Device Frame Viewport Container */}
-                <div className="flex-1 w-full h-full bg-[#05070D] flex items-center justify-center p-3 sm:p-6 overflow-hidden relative">
-                  {/* Subtle Grid Canvas Background */}
-                  <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] opacity-40 pointer-events-none" />
-
-                  {/* 1. DESKTOP VIEWPORT FRAME */}
+                <div className="flex-1 w-full bg-[#060B14] flex items-center justify-center p-3 sm:p-6 overflow-hidden">
                   {previewDevice === 'desktop' && (
-                    <motion.div
-                      key="desktop-frame"
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.2 }}
-                      className="w-full h-full max-w-6xl flex flex-col rounded-2xl bg-[#0F172A] border border-slate-700/80 shadow-2xl overflow-hidden relative z-10"
-                    >
-                      {/* Browser Window Bar */}
-                      <div className="h-9 bg-[#1E293B] border-b border-slate-700/80 px-4 flex items-center justify-between shrink-0 select-none">
-                        <div className="flex items-center gap-2">
-                          <span className="w-3 h-3 rounded-full bg-rose-500/80 inline-block" />
-                          <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block" />
-                          <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
-                        </div>
-
-                        {/* Centered URL Bar */}
-                        <div className="flex items-center gap-1.5 px-4 py-1 rounded-lg bg-slate-900/90 border border-slate-700 text-[11px] text-slate-300 w-72 sm:w-96 justify-center">
-                          <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span className="truncate">https://gamehub-4909.ai.studio</span>
-                        </div>
-
-                        <div className="text-[11px] text-slate-400 font-mono hidden sm:block">
-                          1280 × 800 (Responsive)
-                        </div>
+                    <div className="w-full h-full flex flex-col rounded-xl bg-[#0F182D] border border-[#F5F5F0]/12 overflow-hidden">
+                      <div className="h-8 bg-[#121D36] border-b border-[#F5F5F0]/[0.1] px-3 flex items-center justify-between text-[11px] text-[#9AA6BD] shrink-0">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Lock className="w-3 h-3 text-[#B4A0FB]" />
+                          <span className="truncate font-mono">{previewProject.liveUrl}</span>
+                        </span>
+                        <span className="font-mono hidden sm:inline">1280 × 800</span>
                       </div>
-
-                      {/* Iframe Viewport */}
-                      <div className="flex-1 w-full h-full bg-black relative">
-                        <iframe
-                          key={`desktop-${iframeKey}`}
-                          src={FEATURED_PROJECT.liveUrl}
-                          title="Desktop Device Live Preview"
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                        />
-                      </div>
-                    </motion.div>
+                      <iframe
+                        key={`desktop-${iframeKey}`}
+                        src={previewProject.liveUrl}
+                        title="Desktop Preview"
+                        className="flex-1 w-full border-0 bg-black"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                      />
+                    </div>
                   )}
 
-                  {/* 2. TABLET VIEWPORT FRAME */}
                   {previewDevice === 'tablet' && (
-                    <motion.div
-                      key={`tablet-${previewOrientation}`}
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.2 }}
-                      className={`relative z-10 bg-slate-950 border-[12px] border-slate-800 rounded-[32px] shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
+                    <div
+                      className={`bg-[#0B1221] border-[10px] border-[#1B2642] rounded-[28px] flex flex-col overflow-hidden ${
                         previewOrientation === 'portrait'
                           ? 'w-[740px] max-w-full h-[95%]'
                           : 'w-[900px] max-w-full h-[76%]'
                       }`}
                     >
-                      {/* Tablet Top Bezel with Front Camera */}
-                      <div className="h-5 bg-slate-900 flex items-center justify-center shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-800 border border-slate-700 shadow-inner" />
-                      </div>
-
-                      {/* Iframe Viewport */}
-                      <div className="flex-1 w-full h-full bg-black relative">
-                        <iframe
-                          key={`tablet-${iframeKey}-${previewOrientation}`}
-                          src={FEATURED_PROJECT.liveUrl}
-                          title="Tablet Device Live Preview"
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                        />
-                      </div>
-                    </motion.div>
+                      <iframe
+                        key={`tablet-${iframeKey}-${previewOrientation}`}
+                        src={previewProject.liveUrl}
+                        title="Tablet Preview"
+                        className="flex-1 w-full border-0 bg-black"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                      />
+                    </div>
                   )}
 
-                  {/* 3. MOBILE VIEWPORT FRAME */}
                   {previewDevice === 'mobile' && (
-                    <motion.div
-                      key={`mobile-${previewOrientation}`}
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.2 }}
-                      className={`relative z-10 bg-slate-950 border-[10px] border-slate-800 rounded-[44px] shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
+                    <div
+                      className={`bg-[#0B1221] border-[10px] border-[#1B2642] rounded-[36px] flex flex-col overflow-hidden ${
                         previewOrientation === 'portrait'
                           ? 'w-[375px] max-w-[95%] h-[96%]'
                           : 'w-[740px] max-w-[95%] h-[380px]'
                       }`}
                     >
-                      {/* Mobile Top Speaker & Dynamic Island */}
-                      <div className="h-7 bg-slate-950 flex items-center justify-center shrink-0 pt-1">
-                        <div className="w-24 h-4 rounded-full bg-black border border-slate-800/80 flex items-center justify-end px-2">
-                          <span className="w-2 h-2 rounded-full bg-slate-800" />
-                        </div>
-                      </div>
-
-                      {/* Iframe Viewport */}
-                      <div className="flex-1 w-full h-full bg-black relative">
-                        <iframe
-                          key={`mobile-${iframeKey}-${previewOrientation}`}
-                          src={FEATURED_PROJECT.liveUrl}
-                          title="Mobile Device Live Preview"
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                        />
-                      </div>
-
-                      {/* Bottom Home Indicator */}
-                      <div className="h-4 bg-slate-950 flex items-center justify-center shrink-0">
-                        <span className="w-28 h-1 rounded-full bg-slate-600" />
-                      </div>
-                    </motion.div>
+                      <iframe
+                        key={`mobile-${iframeKey}-${previewOrientation}`}
+                        src={previewProject.liveUrl}
+                        title="Mobile Preview"
+                        className="flex-1 w-full border-0 bg-black"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                      />
+                    </div>
                   )}
                 </div>
-              </div>
-            </div>
+              </motion.div>
+            </motion.div>
           )}
-        </motion.div>
+        </AnimatePresence>
       </div>
     </section>
   );

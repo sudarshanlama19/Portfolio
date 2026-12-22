@@ -4,56 +4,249 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
+import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 
 dotenv.config();
 
-// Global Crash Prevention & Self-Healing
+// Global Crash Prevention
 process.on('uncaughtException', (err: Error) => {
-  console.error('[CRASH DEFENSE SHIELD] Uncaught Exception contained:', err.message);
+  console.error('[Server Guard] Uncaught Exception:', err.message);
 });
 
 process.on('unhandledRejection', (reason: unknown) => {
-  console.error('[CRASH DEFENSE SHIELD] Unhandled Rejection contained:', reason);
+  console.error('[Server Guard] Unhandled Rejection:', reason);
 });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+const isProduction = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3000;
 
+// Trust first reverse proxy hop (Nginx, Cloudflare, Render, Railway, etc.) for accurate rate limiting
+app.set('trust proxy', 1);
+
+function toOrigin(raw?: string): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore invalid URL strings
+  }
+  return '';
+}
+
+function normalizeHttpUrl(raw?: string): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().replace(/\/+$/, '');
+    }
+  } catch {
+    // Ignore invalid URL strings
+  }
+  return '';
+}
+
+const SITE_URL =
+  toOrigin(process.env.SITE_URL) ||
+  toOrigin(process.env.APP_URL) ||
+  toOrigin(process.env.VITE_SITE_URL);
+const GAMEHUB_URL =
+  normalizeHttpUrl(process.env.GAMEHUB_URL) ||
+  normalizeHttpUrl(process.env.VITE_GAMEHUB_URL);
+const GAMEHUB_ORIGIN = toOrigin(GAMEHUB_URL);
+
+// Optional framing configuration for production deployments hosted inside an iframe
+const allowProductionEmbedding = process.env.ALLOW_FRAME_EMBEDDING === 'true';
+const customFrameAncestors = (process.env.FRAME_ANCESTORS || '')
+  .split(/[\s,]+/)
+  .map((entry) => entry.trim())
+  .filter((entry) => entry === "'self'" || Boolean(toOrigin(entry)) || /^https:\/\/\*\.[a-z0-9.-]+$/i.test(entry));
+
+// Build allowed CORS origins list from ALLOWED_ORIGINS + SITE_URL (no wildcard on sensitive endpoints)
+const configuredOrigins = new Set<string>(
+  [
+    ...(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((entry) => toOrigin(entry))
+      .filter(Boolean),
+    SITE_URL,
+  ].filter(Boolean)
+);
+
+function isAllowedOrigin(origin?: string): boolean {
+  if (!origin) return true; // Same-origin or non-browser requests
+  if (configuredOrigins.has(origin)) return true;
+  if (!isProduction) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Encryption key for Secure Contact System (must be set via CONTACT_SECRET for persistence across restarts)
+const CONTACT_SECRET =
+  process.env.CONTACT_SECRET && process.env.CONTACT_SECRET.trim().length >= 16
+    ? process.env.CONTACT_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+
+if (isProduction && !process.env.CONTACT_SECRET) {
+  console.warn(
+    '[Security Notice] CONTACT_SECRET is not set. Generated an ephemeral runtime key; set CONTACT_SECRET in your host environment to keep stored messages decryptable across restarts.'
+  );
+}
+
+function encryptContactData(text: string): { salt: string; iv: string; authTag: string; encryptedData: string } {
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const key = crypto.scryptSync(CONTACT_SECRET, salt, 32);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  let encrypted = cipher.update(text, 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+  const authTag = cipher.getAuthTag().toString('hex');
+  return {
+    salt: salt.toString('hex'),
+    iv: iv.toString('hex'),
+    authTag,
+    encryptedData: encrypted,
+  };
+}
+
+function maskEmail(email: string): string {
+  const parts = email.split('@');
+  if (parts.length !== 2) return '***';
+  const name = parts[0];
+  const domain = parts[1];
+  const maskedName = name.length > 2 ? `${name[0]}***${name[name.length - 1]}` : `${name[0]}***`;
+  return `${maskedName}@${domain}`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHeaderValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+// Constant-time admin Bearer token verification for privileged routes
+function requireAdminToken(req: Request, res: Response, next: NextFunction): void {
+  const configuredToken = process.env.ADMIN_API_TOKEN?.trim();
+  if (!configuredToken) {
+    res.status(503).json({
+      success: false,
+      error: 'Admin endpoint disabled: ADMIN_API_TOKEN is not configured on the server.',
+    });
+    return;
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    res.status(401).json({ success: false, error: 'Unauthorized: Bearer token required.' });
+    return;
+  }
+
+  const providedHash = crypto.createHash('sha256').update(match[1].trim()).digest();
+  const expectedHash = crypto.createHash('sha256').update(configuredToken).digest();
+  if (!crypto.timingSafeEqual(providedHash, expectedHash)) {
+    res.status(403).json({ success: false, error: 'Forbidden: Invalid admin token.' });
+    return;
+  }
+
+  next();
+}
+
 // ==========================================
-// FULL-STACK CYBER SECURITY SHIELD MIDDLEWARE
+// SECURITY HEADERS, CORS & REQUEST GUARDS
 // ==========================================
 
-// 1. HTTP Security Hardening Headers (Helmet Equivalent)
 app.use((req: Request, res: Response, next: NextFunction) => {
-  // Prevent MIME type sniffing
+  const requestOrigin = req.headers.origin;
+  if (requestOrigin && isAllowedOrigin(requestOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+
+  if (req.method === 'OPTIONS') {
+    if (requestOrigin && !isAllowedOrigin(requestOrigin)) {
+      res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
+      return;
+    }
+    res.status(204).end();
+    return;
+  }
+
+  const frameSrcList = ["'self'"];
+  if (SITE_URL) frameSrcList.push(SITE_URL);
+  if (GAMEHUB_ORIGIN && !frameSrcList.includes(GAMEHUB_ORIGIN)) {
+    frameSrcList.push(GAMEHUB_ORIGIN);
+  }
+
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  // Prevent clickjacking while allowing in-app preview of authorized frames
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  // Legacy XSS protection filter
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  // Prevent referrer leakage
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // Restrict sensitive browser APIs
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  // Strict Transport Security (HSTS)
-  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  // Content Security Policy (Allows fonts, styles, Vite dev scripts, and GameHub live iframe)
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Origin-Agent-Cluster', '?1');
+
+  // Allow cross-origin iframe embedding in development previews (or when explicitly enabled via env)
+  // while keeping clickjacking protection active by default on standalone production domains.
+  let frameAncestorsDirective = "frame-ancestors 'self';";
+  if (!isProduction) {
+    frameAncestorsDirective = "frame-ancestors 'self' https: http://localhost:* http://127.0.0.1:*;";
+  } else if (customFrameAncestors.length > 0) {
+    const merged = Array.from(new Set(["'self'", ...customFrameAncestors]));
+    frameAncestorsDirective = `frame-ancestors ${merged.join(' ')};`;
+  } else if (allowProductionEmbedding) {
+    frameAncestorsDirective = "frame-ancestors 'self' https:;";
+  } else {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  }
+
+  if (isProduction) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
+
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; " +
-      "frame-src 'self' https://gamehub-4909.ai.studio https://*.ai.studio https://*.google.com; " +
-      "img-src 'self' data: blob: https: https://avatars.githubusercontent.com; " +
-      "connect-src 'self' https: wss:; " +
-      "font-src 'self' data: https: fonts.gstatic.com;"
+    `default-src 'self'; ` +
+      `script-src 'self' 'unsafe-inline'${isProduction ? '' : " 'unsafe-eval' https: blob:"}; ` +
+      `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; ` +
+      `font-src 'self' data: https://fonts.gstatic.com; ` +
+      `img-src 'self' data: blob: https:; ` +
+      `connect-src 'self' https:${isProduction ? '' : ' wss: ws: http://localhost:* http://127.0.0.1:*'}; ` +
+      `frame-src ${frameSrcList.join(' ')}; ` +
+      `object-src 'none'; ` +
+      `base-uri 'self'; ` +
+      frameAncestorsDirective +
+      (isProduction ? ' upgrade-insecure-requests;' : '')
   );
+
   next();
 });
 
-// 2. Malicious Bot, Scanner & Path-Traversal Blocker
+// Block common scanner probe paths
 const BLOCKED_PATHS = [
   '/.env',
   '/.git',
@@ -65,28 +258,24 @@ const BLOCKED_PATHS = [
   '/.config',
   '/etc/passwd',
   '/cgi-bin',
-  '/.well-known/security.txt',
 ];
 
 app.use((req: Request, res: Response, next: NextFunction) => {
   const normalizedUrl = req.url.toLowerCase();
-  const isBlocked = BLOCKED_PATHS.some((badPath) => normalizedUrl.includes(badPath));
-  if (isBlocked) {
-    console.warn(`[SECURITY SHIELD] Blocked malicious scan attempt: ${req.method} ${req.url} from ${req.ip}`);
-    res.status(403).json({ error: 'Access forbidden: Automated scanner or malicious path detected.' });
+  if (BLOCKED_PATHS.some((badPath) => normalizedUrl.includes(badPath))) {
+    res.status(403).json({ error: 'Access forbidden.' });
     return;
   }
   next();
 });
 
-// 3. Sliding Window In-Memory Rate Limiter (Anti-DDoS & Anti-Brute-Force)
+// Sliding Window In-Memory Rate Limiter
 interface RateRecord {
   count: number;
   resetTime: number;
 }
 const rateLimitBuckets = new Map<string, RateRecord>();
 
-// Clean up expired buckets periodically every 5 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [key, record] of rateLimitBuckets.entries()) {
@@ -94,11 +283,11 @@ setInterval(() => {
       rateLimitBuckets.delete(key);
     }
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 const createRateLimiter = (maxRequests: number, windowMs: number, actionName: string) => {
   return (req: Request, res: Response, next: NextFunction) => {
-    const ip = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || 'unknown';
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const key = `${actionName}:${ip}`;
     const now = Date.now();
 
@@ -111,7 +300,6 @@ const createRateLimiter = (maxRequests: number, windowMs: number, actionName: st
 
     if (record.count >= maxRequests) {
       const waitSeconds = Math.ceil((record.resetTime - now) / 1000);
-      console.warn(`[RATE LIMIT EXCEEDED] ${key} hit limit (${record.count}/${maxRequests})`);
       res.status(429).json({
         success: false,
         error: `Too many requests for ${actionName}. Please retry in ${waitSeconds}s.`,
@@ -125,46 +313,35 @@ const createRateLimiter = (maxRequests: number, windowMs: number, actionName: st
   };
 };
 
-const chatRateLimiter = createRateLimiter(30, 60 * 1000, 'ai_chat'); // 30 req/min
-const contactRateLimiter = createRateLimiter(10, 10 * 60 * 1000, 'contact_form'); // 10 req/10min
-const generalApiRateLimiter = createRateLimiter(150, 60 * 1000, 'general_api'); // 150 req/min
+const chatRateLimiter = createRateLimiter(30, 60 * 1000, 'ai_chat');
+const contactRateLimiter = createRateLimiter(10, 10 * 60 * 1000, 'contact_form');
+const generalApiRateLimiter = createRateLimiter(150, 60 * 1000, 'general_api');
 
-// 4. Request Body Parsing & Payload Sanitizer
-app.use(express.json({ limit: '5mb' }));
-app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+app.use(express.json({ limit: '6mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Input sanitization middleware against SQL injection, XSS, and prototype pollution
-app.use((req: Request, res: Response, next: NextFunction) => {
+// Strip unsafe prototype keys and inline script tags from top-level request body
+app.use((req: Request, _res: Response, next: NextFunction) => {
   if (req.body && typeof req.body === 'object') {
-    const sanitizeValue = (val: unknown): unknown => {
-      if (typeof val === 'string') {
-        // Strip script tags
-        return val.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-      }
-      if (typeof val === 'object' && val !== null) {
-        // Prevent prototype pollution
-        if ('__proto__' in val || 'constructor' in val || 'prototype' in val) {
-          delete (val as Record<string, unknown>)['__proto__'];
-          delete (val as Record<string, unknown>)['constructor'];
-          delete (val as Record<string, unknown>)['prototype'];
-        }
-      }
-      return val;
-    };
-
     for (const key of Object.keys(req.body)) {
-      if (key === '__proto__' || key === 'constructor') {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
         delete req.body[key];
         continue;
       }
-      req.body[key] = sanitizeValue(req.body[key]);
+      if (typeof req.body[key] === 'string') {
+        req.body[key] = req.body[key].replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+      }
     }
   }
   next();
 });
 
-// Ensure data directory exists for persisted messages
-const dataDir = process.env.NODE_ENV === 'production' ? '/tmp/data' : path.join(__dirname, 'data');
+// Configurable writable data directory (defaults to ./data in dev, /tmp/data on read-only serverless/prod)
+const dataDir = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : isProduction
+    ? '/tmp/data'
+    : path.join(__dirname, 'data');
 const messagesFile = path.join(dataDir, 'messages.json');
 
 if (!fs.existsSync(dataDir)) {
@@ -174,31 +351,53 @@ if (!fs.existsSync(messagesFile)) {
   fs.writeFileSync(messagesFile, JSON.stringify([], null, 2), 'utf-8');
 }
 
-
 interface ContactMessage {
   id: string;
   name: string;
-  email: string;
+  maskedEmail: string;
   subject?: string;
-  message: string;
+  encryptedPayload: string;
+  salt: string;
+  iv: string;
+  authTag: string;
+  checksum: string;
   timestamp: string;
   deliveredVia: 'smtp' | 'inbox_storage';
+  securityProtocol: 'AES-256-GCM-ENCRYPTED';
 }
 
-// Health check and Security Status endpoint
+const isRealEmail = (em?: string): boolean => Boolean(em && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em));
+const DEFAULT_RECIPIENT_EMAIL = isRealEmail(process.env.RECIPIENT_EMAIL)
+  ? process.env.RECIPIENT_EMAIL!
+  : 'sudarshanlama09@gmail.com';
+
+// Health check endpoint
 app.get('/api/health', generalApiRateLimiter, (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
-    securityShield: 'ACTIVE',
-    protections: [
-      'Helmet-hardened HTTP headers (HSTS, CSP, XSS-Protection, Nosniff)',
-      'Intelligent Sliding-Window Rate Limiting',
-      'Automated Malicious Bot / Vulnerability Scanner Defense',
-      'XSS, SQL Injection & Prototype Pollution Sanitizer',
-      'Global Unhandled Exception & Crash Containment Shield',
-      'Anti-Data Leak & Error Masking'
-    ],
     serverTime: new Date().toISOString(),
+  });
+});
+
+// Browser Security Headers & Contact Safeguards Summary
+app.get('/api/security-status', generalApiRateLimiter, (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    browserSecurityHeaders: {
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=()',
+      'Strict-Transport-Security': isProduction ? 'enabled' : 'production-only',
+      'Content-Security-Policy': 'enabled',
+    },
+    secureContactSystem: {
+      encryption: 'AES-256-GCM with per-message random salt and IV',
+      antiSpamHoneypot: 'active',
+      piiMasking: 'active',
+      rateLimit: '10 requests / 10 min',
+    },
+    verifiedAt: new Date().toISOString(),
   });
 });
 
@@ -206,62 +405,61 @@ app.get('/api/health', generalApiRateLimiter, (_req: Request, res: Response) => 
 // AI PORTFOLIO ASSISTANT ENDPOINT (GEMINI)
 // ==========================================
 
+const gamehubLine = GAMEHUB_URL
+  ? `GameHub Arcade: An interactive browser arcade platform featuring multiple games, responsive canvas loops, and audio/visual feedback. Live URL: ${GAMEHUB_URL}.`
+  : `GameHub Arcade: An interactive browser arcade platform featuring multiple games, responsive canvas loops, and audio/visual feedback.`;
+
 const SUDARSHAN_SYSTEM_INSTRUCTION = `
 You are the official AI Portfolio Assistant for Sudarshan Lama.
-Your mission is to represent Sudarshan Lama to recruiters, visitors, collaborators, and clients with professionalism, warmth, and precision.
+Represent Sudarshan Lama clearly, warmly, and concisely to recruiters, visitors, and collaborators.
 
 Key facts about Sudarshan Lama:
 - Identity & Role: Bachelor in Information Technology (BIT) Student (Semester 1). Aspiring Web Developer & AI Enthusiast.
-- Location: Kathmandu, Nepal.
-- Academic Background & Distinctions:
-  * Grade 10 (SEE): Vibhuti Vidhya Mandir, graduated with an outstanding Distinction GPA of 3.62 in 2024 AD.
-  * Grade 12 (SLC): Southwestern State College, graduated with a 2.94 GPA in School Leaving Certificate (SLC) in 2026 AD.
+- Location: Budhanilkantha, Kathmandu, Nepal.
+- Academic Background:
+  * Grade 10 (SEE): Vibhuti Vidhya Mandir, 3.62 GPA (2024 AD).
+  * Grade 12 (SLC): Southwestern State College, 2.94 GPA (2026 AD).
   * Higher Education: Currently enrolled in Semester 1 of Bachelor in Information Technology (BIT) at Southwestern School of Management and Technology.
-  * Certification: Completed Basic AI Bootcamp Training Certificate in 2026 AD after SLC (focused on prompt engineering, LLM architectures, and generative AI developer workflows).
+  * Certification: Completed Basic AI Bootcamp Training Certificate in 2026 AD.
 - Technical Skills & Stack:
-  * Programming Languages: C Programming (pointers, memory management, structs, computational logic), JavaScript (ES6+), TypeScript.
-  * Web Frontend: HTML5 (semantic, accessible), CSS3, Tailwind CSS, Responsive Design, React.
-  * Interactive Systems: HTML5 Canvas 2D game loops, event handling, particle effects.
-  * Developer Tools: Git version control, GitHub (@sudarshanlama19), Vite build tooling, VS Code, Linux shell commands.
-  * AI & Tools: Prompt engineering, Gemini API, ChatGPT, generative AI developer productivity tools.
+  * Programming: C Programming (pointers, memory management, structs), JavaScript (ES6+), TypeScript.
+  * Web Frontend: HTML5, CSS3, Tailwind CSS, Responsive Design, React.
+  * Interactive: HTML5 Canvas 2D game loops, event handling, particle effects.
+  * Tools: Git, GitHub (@sudarshanlama19), Vite, VS Code, Linux shell.
+  * AI: Prompt engineering, Gemini API, generative AI developer workflows.
 - Featured Project:
-  * GameHub Arcade: An interactive browser arcade platform featuring multiple games, responsive canvas loops, dynamic audio/visual feedback, and modern dark cyberpunk aesthetic. Live URL: https://gamehub-4909.ai.studio.
-  * Developer Portfolio: Modern React + TypeScript + Tailwind CSS personal portfolio.
+  * ${gamehubLine}
 - Contact Details:
   * Email: sudarshanlama09@gmail.com
-  * WhatsApp: +977 9744690125 (Direct link: https://wa.me/9779744690125)
+  * WhatsApp: +977 9744690125 (https://wa.me/9779744690125)
   * GitHub: https://github.com/sudarshanlama19
   * LinkedIn: https://www.linkedin.com/in/sudarshan-lama-779431354/?isSelfProfile=true
   * Instagram: https://www.instagram.com/_lama_sudarshan/
 
-Guidelines:
-1. Always be polite, concise, professional, and helpful.
-2. Directly answer questions about his education, GPA scores, programming skills, GameHub project, or contact info.
-3. If asked how to reach him, recommend contacting via WhatsApp (+977 9744690125) or email (sudarshanlama09@gmail.com).
-4. Do not make up false facts outside of what is provided here.
+Do not invent facts outside what is listed above.
 `;
 
-// Helper fallback responder if external AI call is offline or rate limited
 function getFallbackAIResponse(userMessage: string): string {
   const lower = userMessage.toLowerCase();
 
   if (lower.includes('education') || lower.includes('slc') || lower.includes('see') || lower.includes('college') || lower.includes('gpa') || lower.includes('school')) {
-    return "Sudarshan Lama has a strong academic track record in Kathmandu, Nepal:\n• **Current Degree**: Enrolled in **Bachelor in Information Technology (BIT)** Semester 1 at **Southwestern School of Management and Technology**.\n• **Grade 12 (SLC)**: Completed School Leaving Certificate (SLC) from Southwestern State College with a **2.94 GPA** (2026 AD).\n• **Grade 10 (SEE)**: Graduated from Vibhuti Vidhya Mandir with a Distinction GPA of **3.62** (2024 AD).\n• **Certification**: Earned a Basic AI Bootcamp Training Certificate in **2026 AD** after SLC.";
+    return "Sudarshan Lama is studying in Kathmandu, Nepal:\n• **Current Degree**: **Bachelor in Information Technology (BIT)** Semester 1 at **Southwestern School of Management and Technology**.\n• **Grade 12 (SLC)**: Southwestern State College — **2.94 GPA** (2026 AD).\n• **Grade 10 (SEE)**: Vibhuti Vidhya Mandir — **3.62 GPA** (2024 AD).\n• **Certification**: Basic AI Bootcamp Training Certificate (2026 AD).";
   }
 
   if (lower.includes('project') || lower.includes('gamehub') || lower.includes('arcade') || lower.includes('work')) {
-    return "Sudarshan's flagship project is **GameHub Arcade** (live at https://gamehub-4909.ai.studio), an interactive multi-game browser platform featuring real-time HTML5 Canvas game loops, responsive controls, and a modern cyberpunk design. He has also built his high-performance developer portfolio with React, TypeScript, and Tailwind CSS.";
+    const linkPart = GAMEHUB_URL ? ` (live at ${GAMEHUB_URL})` : '';
+    return `Sudarshan's featured project is **GameHub Arcade**${linkPart}, an interactive multi-game browser platform built with HTML5 Canvas game loops, responsive controls, and modern dark styling.`;
   }
 
   if (lower.includes('skill') || lower.includes('stack') || lower.includes('tech') || lower.includes('c programming') || lower.includes('language')) {
-    return "Sudarshan Lama's core skill set covers:\n• **Systems & Logic**: C Programming (pointers, memory management, data structures).\n• **Web Engineering**: HTML5, CSS3, JavaScript ES6+, TypeScript, React, Tailwind CSS, Vite.\n• **Interactive**: HTML5 Canvas 2D game engines and responsive UI.\n• **Developer Tools**: Git, GitHub (@sudarshanlama19), VS Code, Linux terminal.\n• **AI Technology**: Prompt engineering, LLM integration, and modern AI workflows.";
+    return "Sudarshan's core skills cover:\n• **Systems & Logic**: C Programming (pointers, memory management, structs).\n• **Web Engineering**: HTML5, CSS3, JavaScript ES6+, TypeScript, React, Tailwind CSS, Vite.\n• **Interactive**: HTML5 Canvas 2D game loops and responsive UI.\n• **Tools**: Git, GitHub (@sudarshanlama19), VS Code, Linux terminal.\n• **AI**: Prompt engineering and practical AI workflows.";
   }
 
   if (lower.includes('contact') || lower.includes('whatsapp') || lower.includes('email') || lower.includes('phone') || lower.includes('hire') || lower.includes('reach')) {
-    return "You can connect directly with Sudarshan Lama:\n• **WhatsApp**: +977 9744690125 (https://wa.me/9779744690125)\n• **Email**: sudarshanlama09@gmail.com\n• **GitHub**: https://github.com/sudarshanlama19\n• **Location**: Kathmandu, Nepal";
+    return "You can reach Sudarshan directly:\n• **WhatsApp**: +977 9744690125 (https://wa.me/9779744690125)\n• **Email**: sudarshanlama09@gmail.com\n• **GitHub**: https://github.com/sudarshanlama19\n• **Location**: Budhanilkantha, Kathmandu, Nepal";
   }
 
-  return "Hello! I am Sudarshan Lama's AI Portfolio Assistant. Sudarshan is a BIT Semester 1 student in Kathmandu passionate about C programming, web development, and AI. Feel free to ask about his education (SEE 3.62 GPA, Grade 12 SLC 2.94 GPA), his GameHub arcade platform, technical skills, or how to contact him directly on WhatsApp (+977 9744690125)!";
+  return "Hi! Sudarshan Lama is a BIT Semester 1 student in Budhanilkantha, Kathmandu focused on C programming, web development, and AI. Ask about his education, GameHub Arcade, skills, or how to reach him on WhatsApp (+977 9744690125).";
 }
 
 app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response): Promise<void> => {
@@ -279,7 +477,6 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response): Prom
 
     const trimmedMessage = message.trim();
 
-    // Call Gemini API via @google/genai SDK
     if (process.env.GEMINI_API_KEY) {
       try {
         const ai = new GoogleGenAI();
@@ -296,21 +493,17 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response): Prom
         res.json({
           success: true,
           reply,
-          model: 'gemini-3.8-flash',
           timestamp: new Date().toISOString(),
         });
         return;
       } catch (geminiErr) {
-        console.warn('[Gemini API Notice] Falling back to grounded assistant engine:', geminiErr);
+        console.warn('[Gemini Notice] Falling back to grounded portfolio response:', geminiErr);
       }
     }
 
-    // Graceful offline / zero-latency fallback grounded response
-    const fallbackReply = getFallbackAIResponse(trimmedMessage);
     res.json({
       success: true,
-      reply: fallbackReply,
-      model: 'grounded-portfolio-engine',
+      reply: getFallbackAIResponse(trimmedMessage),
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
@@ -322,12 +515,28 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response): Prom
   }
 });
 
-// Contact API endpoint
+// Secure Contact API endpoint with AES-256-GCM Encryption & Anti-Spam Honeypot
 app.post('/api/contact', contactRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, email, subject, message } = req.body;
+    const { name, email, subject, message, botField, website_trap } = req.body;
 
-    if (!name || !email || !message) {
+    if (botField || website_trap) {
+      res.status(200).json({
+        success: true,
+        messageId: `msg_${Date.now()}`,
+        message: 'Your inquiry has been received and queued securely.',
+      });
+      return;
+    }
+
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof message !== 'string' ||
+      !name.trim() ||
+      !email.trim() ||
+      !message.trim()
+    ) {
       res.status(400).json({
         success: false,
         error: 'Name, email, and message are required fields.',
@@ -335,8 +544,12 @@ app.post('/api/contact', contactRateLimiter, async (req: Request, res: Response)
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    const cleanName = safeHeaderValue(name).slice(0, 120);
+    const cleanEmail = safeHeaderValue(email).slice(0, 180);
+    const cleanSubject = typeof subject === 'string' ? safeHeaderValue(subject).slice(0, 180) : '';
+    const cleanMessage = message.trim().slice(0, 5000);
+
+    if (!isRealEmail(cleanEmail)) {
       res.status(400).json({
         success: false,
         error: 'Please provide a valid email address.',
@@ -344,74 +557,73 @@ app.post('/api/contact', contactRateLimiter, async (req: Request, res: Response)
       return;
     }
 
-    const isRealEmail = (em?: string) => Boolean(em && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em));
-    const recipientEmail = isRealEmail(process.env.RECIPIENT_EMAIL)
-      ? process.env.RECIPIENT_EMAIL!
-      : 'sudarshanlama09@gmail.com';
-    const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const messageId = `msg_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const timestamp = new Date().toISOString();
 
-    // 1. Immediately persist message to server inbox file so it is never lost
+    const { salt, iv, authTag, encryptedData } = encryptContactData(
+      JSON.stringify({ message: cleanMessage, senderEmail: cleanEmail })
+    );
+    const checksum = crypto.createHash('sha256').update(cleanMessage).digest('hex');
+    const maskedSenderEmail = maskEmail(cleanEmail);
+
     const contactRecord: ContactMessage = {
       id: messageId,
-      name,
-      email,
-      subject: subject || 'Portfolio Inquiry',
-      message,
+      name: cleanName,
+      maskedEmail: maskedSenderEmail,
+      subject: cleanSubject || 'Portfolio Inquiry',
+      encryptedPayload: encryptedData,
+      salt,
+      iv,
+      authTag,
+      checksum,
       timestamp,
       deliveredVia: 'inbox_storage',
+      securityProtocol: 'AES-256-GCM-ENCRYPTED',
     };
 
     try {
       const rawData = fs.readFileSync(messagesFile, 'utf-8');
       const messages: ContactMessage[] = JSON.parse(rawData || '[]');
       messages.unshift(contactRecord);
-      // Keep recent 100 messages
       fs.writeFileSync(messagesFile, JSON.stringify(messages.slice(0, 100), null, 2), 'utf-8');
     } catch (saveErr) {
-      console.error('[Storage Error] Could not write message to messages.json:', saveErr);
+      console.error('[Storage Error] Could not persist encrypted contact message:', saveErr);
     }
 
-    console.log(`[New Inquiry Received] ID: ${messageId} | Sender: ${name} (${email}) | Subject: ${subject || 'Portfolio Inquiry'}`);
-
-    // 2. Immediately respond to client so the UI never hangs or waits on slow external connections
     res.status(200).json({
       success: true,
       messageId,
-      message: `Thank you, ${name}! Your message was successfully received and dispatched to ${recipientEmail}.`,
-      deliveryNotice: 'Logged to portfolio server inbox & dispatched to email.',
-      recipient: recipientEmail,
+      message: `Thank you, ${cleanName}! Your message was encrypted and queued for delivery to ${maskEmail(DEFAULT_RECIPIENT_EMAIL)}.`,
       timestamp,
     });
 
-    // 3. Asynchronously trigger email delivery to recipientEmail in background
+    // Background email delivery
     (async () => {
-      // A. Try FormSubmit email gateway for direct inbox delivery
       try {
-        const formSubmitUrl = `https://formsubmit.co/ajax/${encodeURIComponent(recipientEmail)}`;
-        await fetch(formSubmitUrl, {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        if (SITE_URL) {
+          headers.Referer = SITE_URL;
+        }
+        await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(DEFAULT_RECIPIENT_EMAIL)}`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'Referer': req.headers.referer || `https://${req.headers.host || 'sudarshanlama.com'}`,
-          },
+          headers,
           body: JSON.stringify({
-            name,
-            email,
-            _subject: subject || `Portfolio Contact from ${name}`,
-            message,
+            name: cleanName,
+            email: cleanEmail,
+            _subject: cleanSubject || `Portfolio Contact from ${cleanName}`,
+            message: cleanMessage,
             _template: 'table',
           }),
         });
-        console.log(`[FormSubmit Gateway] Delivery request sent to ${recipientEmail}`);
       } catch (fsErr) {
         console.warn('[FormSubmit Notice] Gateway forwarding error:', fsErr);
       }
 
-      // B. Asynchronously attempt SMTP dispatch if real valid SMTP credentials exist
-      const smtpHost = process.env.SMTP_HOST;
-      const smtpUser = process.env.SMTP_USER;
+      const smtpHost = process.env.SMTP_HOST?.trim();
+      const smtpUser = process.env.SMTP_USER?.trim();
       const smtpPass = process.env.SMTP_PASS;
       const isValidSmtpHost = Boolean(smtpHost && smtpHost.includes('.') && smtpHost.length > 3);
 
@@ -430,29 +642,32 @@ app.post('/api/contact', contactRateLimiter, async (req: Request, res: Response)
             },
           });
 
+          const escapedName = escapeHtml(cleanName);
+          const escapedEmail = escapeHtml(cleanEmail);
+          const escapedMessage = escapeHtml(cleanMessage);
+
           await transporter.sendMail({
             from: `"Portfolio Contact" <${smtpUser}>`,
-            to: recipientEmail,
-            replyTo: email,
-            subject: subject || `New Inquiry from ${name} (Portfolio)`,
-            text: `You received a new inquiry from your portfolio website!\n\nName: ${name}\nEmail: ${email}\nDate: ${timestamp}\n\nMessage:\n${message}`,
+            to: DEFAULT_RECIPIENT_EMAIL,
+            replyTo: cleanEmail,
+            subject: cleanSubject || `New Inquiry from ${cleanName} (Portfolio)`,
+            text: `New inquiry from your portfolio website\n\nName: ${cleanName}\nEmail: ${cleanEmail}\nDate: ${timestamp}\n\nMessage:\n${cleanMessage}`,
             html: `
               <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
-                <h2 style="color: #1e3a8a; margin-top: 0;">New Message from Portfolio Website</h2>
-                <p><strong>From:</strong> ${name} &lt;<a href="mailto:${email}">${email}</a>&gt;</p>
-                <p><strong>Date:</strong> ${new Date().toLocaleString()}</p>
-                <div style="margin-top: 20px; padding: 15px; background: #f8fafc; border-left: 4px solid #2563eb; border-radius: 4px;">
-                  <p style="white-space: pre-wrap; margin: 0; color: #1e293b;">${message}</p>
+                <h2 style="color: #172554; margin-top: 0;">New Message from Portfolio Website</h2>
+                <p><strong>From:</strong> ${escapedName} &lt;<a href="mailto:${escapedEmail}">${escapedEmail}</a>&gt;</p>
+                <p><strong>Date:</strong> ${escapeHtml(new Date().toISOString())}</p>
+                <div style="margin-top: 20px; padding: 15px; background: #f8fafc; border-left: 4px solid #8b5cf6; border-radius: 4px;">
+                  <p style="white-space: pre-wrap; margin: 0; color: #1e293b;">${escapedMessage}</p>
                 </div>
                 <p style="margin-top: 25px; font-size: 12px; color: #64748b;">
-                  Sent directly to Sudarshan Lama via portfolio backend.
+                  Delivered via your portfolio backend.
                 </p>
               </div>
             `,
           });
-          console.log(`[Email Dispatched via SMTP] to ${recipientEmail} from ${email}`);
         } catch (smtpErr) {
-          console.warn('[SMTP Notice] Background dispatch fallback to inbox storage:', smtpErr);
+          console.warn('[SMTP Notice] Background dispatch error:', smtpErr);
         }
       }
     })();
@@ -465,89 +680,85 @@ app.post('/api/contact', contactRateLimiter, async (req: Request, res: Response)
   }
 });
 
-// Endpoint to view inbox status or recent inquiries
-app.get('/api/contact/messages', (_req: Request, res: Response) => {
+// Admin-protected endpoint to inspect encrypted inbox records
+app.get('/api/contact/messages', generalApiRateLimiter, requireAdminToken, (_req: Request, res: Response) => {
   try {
     const rawData = fs.readFileSync(messagesFile, 'utf-8');
     const messages: ContactMessage[] = JSON.parse(rawData || '[]');
     res.json({
       count: messages.length,
-      recipient: process.env.RECIPIENT_EMAIL || 'sudarshanlama09@gmail.com',
+      recipient: maskEmail(DEFAULT_RECIPIENT_EMAIL),
       messages,
     });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Could not retrieve inbox messages.' });
   }
 });
 
-// Profile Photo upload endpoint
+// Profile photo read/write endpoints (write/reset require ADMIN_API_TOKEN)
 const customProfileFile = path.join(dataDir, 'custom_profile.json');
+const MAX_PROFILE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
 
-app.post('/api/upload-profile', (req: Request, res: Response) => {
+app.post('/api/upload-profile', generalApiRateLimiter, requireAdminToken, (req: Request, res: Response) => {
   try {
     const { imageBase64 } = req.body;
     if (!imageBase64 || typeof imageBase64 !== 'string') {
-      res.status(400).json({ success: false, error: 'Valid image base64 required.' });
+      res.status(400).json({ success: false, error: 'Valid image base64 data URL required.' });
       return;
     }
-    fs.writeFileSync(customProfileFile, JSON.stringify({ image: imageBase64, updatedAt: new Date().toISOString() }));
 
-    // Write directly to static assets so published site has exact same photo
-    if (imageBase64.includes('base64,')) {
-      const base64Data = imageBase64.split('base64,')[1];
-      const buffer = Buffer.from(base64Data, 'base64');
-      const publicPath = path.join(__dirname, 'public', 'assets', 'images', 'profile.png');
-      const assetsPath = path.join(__dirname, 'assets', 'images', 'profile.png');
-      const distPath = path.join(__dirname, 'dist', 'assets', 'images', 'profile.png');
-
-      try {
-        fs.writeFileSync(publicPath, buffer);
-      } catch (_) {}
-      try {
-        fs.writeFileSync(assetsPath, buffer);
-      } catch (_) {}
-      try {
-        if (fs.existsSync(path.dirname(distPath))) {
-          fs.writeFileSync(distPath, buffer);
-        }
-      } catch (_) {}
+    const match = imageBase64.match(ALLOWED_IMAGE_DATA_URL);
+    if (!match) {
+      res.status(400).json({ success: false, error: 'Only PNG, JPEG, or WebP base64 images are allowed.' });
+      return;
     }
 
-    res.json({ success: true, message: 'Profile photo updated on server and disk.' });
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_PROFILE_BYTES) {
+      res.status(413).json({ success: false, error: 'Image exceeds the 4 MB size limit.' });
+      return;
+    }
+
+    fs.writeFileSync(customProfileFile, JSON.stringify({ image: imageBase64, updatedAt: new Date().toISOString() }));
+
+    res.json({ success: true, message: 'Profile photo updated.' });
   } catch (err) {
     console.error('Failed to save profile photo on server:', err);
     res.status(500).json({ success: false, error: 'Failed to save photo.' });
   }
 });
 
-app.get('/api/upload-profile', (_req: Request, res: Response) => {
+app.get('/api/upload-profile', generalApiRateLimiter, (_req: Request, res: Response) => {
   try {
     if (fs.existsSync(customProfileFile)) {
       const data = JSON.parse(fs.readFileSync(customProfileFile, 'utf-8'));
-      res.json({ image: data.image });
+      res.json({ image: typeof data.image === 'string' ? data.image : null });
       return;
     }
     res.json({ image: null });
-  } catch (_) {
+  } catch {
     res.json({ image: null });
   }
 });
 
-app.post('/api/upload-profile/reset', (_req: Request, res: Response) => {
+app.post('/api/upload-profile/reset', generalApiRateLimiter, requireAdminToken, (_req: Request, res: Response) => {
   try {
     if (fs.existsSync(customProfileFile)) {
       fs.unlinkSync(customProfileFile);
     }
     res.json({ success: true });
-  } catch (_) {
-    res.json({ success: true });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to reset photo.' });
   }
 });
 
-// Vite middleware in dev or static files in production
-async function startServer() {
-  const isProduction = process.env.NODE_ENV === 'production';
+// Return JSON 404 for unknown API endpoints before SPA fallback
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 
+async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

@@ -1,22 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  MessageSquare,
-  X,
-  Send,
-  Sparkles,
-  Bot,
-  User,
-  RotateCcw,
-  Minimize2,
-  ChevronDown,
-  ExternalLink,
-  GraduationCap,
-  Gamepad2,
-  Code2,
-  Phone
-} from 'lucide-react';
+import { MessageSquare, Send, RotateCcw, ChevronDown } from 'lucide-react';
 import { PERSONAL_INFO } from '../data/portfolioData.ts';
+import { apiUrl } from '../utils/api.ts';
 
 interface ChatMessage {
   id: string;
@@ -28,17 +14,15 @@ interface ChatMessage {
 const INITIAL_MESSAGE: ChatMessage = {
   id: 'welcome-msg',
   sender: 'assistant',
-  text: `Hello! I am Sudarshan Lama's AI Portfolio Assistant. 
-
-Ask me anything about his studies (SEE 3.62 GPA, Grade 12 SLC 2.94 GPA, BIT Semester 1), his GameHub Arcade web platform, C programming and web skills, or how to reach him directly on WhatsApp!`,
+  text: `Hi — ask me anything about Sudarshan's studies (SEE 3.62 GPA, Grade 12 2.94 GPA, BIT Semester 1), GameHub Arcade, skills, or how to reach him.`,
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
 };
 
 const SUGGESTED_QUESTIONS = [
-  { label: '🎓 Education & GPA', prompt: 'Tell me about Sudarshan’s education background and GPA distinctions.' },
-  { label: '🕹️ GameHub Arcade', prompt: 'Tell me about the GameHub Arcade project.' },
-  { label: '💻 Technical Skills', prompt: 'What programming languages and technical skills does Sudarshan have?' },
-  { label: '📱 WhatsApp Contact', prompt: 'How can I connect with Sudarshan directly on WhatsApp?' },
+  { label: 'Education', prompt: 'Tell me about Sudarshan’s education background and GPA.' },
+  { label: 'GameHub Arcade', prompt: 'Tell me about the GameHub Arcade project.' },
+  { label: 'Skills', prompt: 'What technical skills does Sudarshan have?' },
+  { label: 'Contact', prompt: 'How can I contact Sudarshan?' },
 ];
 
 export const AIPortfolioAssistant: React.FC = () => {
@@ -49,13 +33,9 @@ export const AIPortfolioAssistant: React.FC = () => {
   const [hasUnread, setHasUnread] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
     if (isOpen) {
-      scrollToBottom();
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       setHasUnread(false);
     }
   }, [messages, isOpen]);
@@ -76,177 +56,129 @@ export const AIPortfolioAssistant: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/chat', {
+      const response = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: query }),
       });
 
       if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`);
+        throw new Error(`HTTP ${response.status}`);
       }
 
       const data = await response.json();
-      const assistantMessage: ChatMessage = {
-        id: `assistant-${Date.now()}`,
-        sender: 'assistant',
-        text: data.reply || "I'm having trouble retrieving details right now. You can reach Sudarshan directly via WhatsApp at +977 9744690125!",
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          sender: 'assistant',
+          text: data.reply || 'I could not load a response right now. You can reach Sudarshan directly on WhatsApp at +977 9744690125.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
       if (!isOpen) setHasUnread(true);
-    } catch (err) {
-      console.error('Chat error:', err);
-      const errorMessage: ChatMessage = {
-        id: `err-${Date.now()}`,
-        sender: 'assistant',
-        text: "Sudarshan Lama is currently enrolled in BIT Semester 1 in Kathmandu (SEE: 3.62 GPA, Grade 12 SLC: 2.94 GPA). You can contact him directly on WhatsApp at +977 9744690125 or via email at sudarshanlama09@gmail.com!",
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, errorMessage]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          sender: 'assistant',
+          text: 'Sudarshan Lama is studying BIT Semester 1 in Kathmandu (SEE: 3.62 GPA, Grade 12: 2.94 GPA). You can reach him on WhatsApp at +977 9744690125 or via sudarshanlama09@gmail.com.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleResetChat = () => {
-    setMessages([INITIAL_MESSAGE]);
-  };
-
   return (
-    <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end">
-      {/* Floating Toggle Button */}
+    <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end">
       {!isOpen && (
-        <motion.button
+        <button
           onClick={() => setIsOpen(true)}
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          className="group relative flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 text-white font-semibold text-xs shadow-xl shadow-blue-600/30 border border-white/20 backdrop-blur-md cursor-pointer transition-all duration-300"
-          aria-label="Open AI Portfolio Assistant"
+          className="relative inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#172554] hover:bg-[#1E2E5C] text-[#F5F5F0] border border-[#F5F5F0]/15 hover:border-[#8B5CF6]/60 text-xs font-medium shadow-lg transition-colors cursor-pointer"
+          aria-label="Open portfolio assistant"
         >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"></span>
-          </span>
-
-          <Sparkles className="w-4 h-4 text-cyan-200 animate-pulse" />
-          <span className="tracking-wide">Ask Sudarshan's AI</span>
-
+          <MessageSquare className="w-4 h-4 text-[#A78BFA]" />
+          <span>Ask a question</span>
           {hasUnread && (
-            <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border-2 border-[#090F1C]" />
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-[#8B5CF6] rounded-full" />
           )}
-        </motion.button>
+        </button>
       )}
 
-      {/* Floating Chat Drawer */}
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            transition={{ duration: 0.2 }}
-            className="w-[92vw] sm:w-[410px] h-[540px] max-h-[85vh] rounded-3xl bg-[#0B1120]/95 backdrop-blur-2xl border border-blue-900/60 shadow-2xl flex flex-col overflow-hidden relative"
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+            className="w-[92vw] sm:w-[380px] h-[500px] max-h-[82vh] rounded-2xl bg-[#121D36] border border-[#F5F5F0]/12 shadow-2xl flex flex-col overflow-hidden text-[#F5F5F0]"
           >
-            {/* Top Glow Ambient Accent */}
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-cyan-400 to-indigo-500" />
-
-            {/* Chat Header */}
-            <div className="p-4 bg-[#080D18]/90 border-b border-white/10 flex items-center justify-between shrink-0">
+            <div className="p-4 bg-[#0B1221] border-b border-[#F5F5F0]/[0.08] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
-                <div className="relative">
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 p-0.5 flex items-center justify-center shadow-md">
-                    <img
-                      src={PERSONAL_INFO.profileImage}
-                      alt="Sudarshan Lama"
-                      className="w-full h-full rounded-full object-cover"
-                    />
-                  </div>
-                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-400 rounded-full border border-[#080D18]" />
-                </div>
-
+                <img
+                  src={PERSONAL_INFO.profileImage}
+                  alt="Sudarshan Lama"
+                  className="w-8 h-8 rounded-full object-cover border border-[#F5F5F0]/15"
+                />
                 <div>
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-sm font-bold text-white">Sudarshan's AI</h3>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-blue-950/80 text-blue-300 border border-blue-800/40 font-mono">
-                      v2.5
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>Grounded Knowledge Assistant</span>
+                  <h3 className="text-sm font-medium text-[#F5F5F0] leading-tight">
+                    Portfolio Assistant
+                  </h3>
+                  <span className="text-[11px] text-[#9AA6BD]">
+                    About Sudarshan
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={handleResetChat}
-                  title="Reset conversation"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  onClick={() => setMessages([INITIAL_MESSAGE])}
+                  title="Reset chat"
+                  aria-label="Reset chat"
+                  className="p-1.5 rounded-lg text-[#9AA6BD] hover:text-[#F5F5F0] transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => setIsOpen(false)}
-                  title="Minimize"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Close"
+                  aria-label="Close assistant"
+                  className="p-1.5 rounded-lg text-[#9AA6BD] hover:text-[#F5F5F0] transition-colors cursor-pointer"
                 >
                   <ChevronDown className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Messages Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
               {messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`flex gap-2.5 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+                  className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
-                  {msg.sender === 'assistant' && (
-                    <div className="w-7 h-7 rounded-full bg-blue-900/60 border border-blue-700/40 flex items-center justify-center shrink-0 mt-0.5 text-cyan-300">
-                      <Bot className="w-3.5 h-3.5" />
-                    </div>
-                  )}
-
                   <div
-                    className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 leading-relaxed shadow-sm ${
+                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 leading-relaxed ${
                       msg.sender === 'user'
-                        ? 'bg-blue-600 text-white rounded-br-none'
-                        : 'bg-[#121B2E] text-slate-200 border border-white/5 rounded-bl-none'
+                        ? 'bg-[#8B5CF6] text-[#F5F5F0]'
+                        : 'bg-[#0B1221] text-[#C5CCDC] border border-[#F5F5F0]/[0.06]'
                     }`}
                   >
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
-                    <span
-                      className={`text-[9px] block text-right mt-1 opacity-60 ${
-                        msg.sender === 'user' ? 'text-white' : 'text-slate-400'
-                      }`}
-                    >
+                    <p className="whitespace-pre-wrap text-xs sm:text-[13px]">{msg.text}</p>
+                    <span className="text-[10px] block text-right mt-1 opacity-60 font-mono">
                       {msg.timestamp}
                     </span>
                   </div>
-
-                  {msg.sender === 'user' && (
-                    <div className="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0 mt-0.5 text-slate-300">
-                      <User className="w-3.5 h-3.5" />
-                    </div>
-                  )}
                 </div>
               ))}
 
               {isLoading && (
-                <div className="flex gap-2.5 justify-start">
-                  <div className="w-7 h-7 rounded-full bg-blue-900/60 border border-blue-700/40 flex items-center justify-center shrink-0 text-cyan-300">
-                    <Bot className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="bg-[#121B2E] border border-white/5 rounded-2xl rounded-bl-none px-4 py-2.5 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="w-2 h-2 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                <div className="flex justify-start">
+                  <div className="bg-[#0B1221] border border-[#F5F5F0]/[0.08] rounded-xl px-3.5 py-2 text-xs text-[#9AA6BD]">
+                    Thinking…
                   </div>
                 </div>
               )}
@@ -254,41 +186,39 @@ export const AIPortfolioAssistant: React.FC = () => {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Quick Suggestion Chips */}
-            <div className="px-3 py-2 bg-[#080D18]/70 border-t border-white/5 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <div className="px-3 py-2 bg-[#0B1221]/80 border-t border-[#F5F5F0]/[0.08] flex gap-1.5 overflow-x-auto shrink-0">
               {SUGGESTED_QUESTIONS.map((item, idx) => (
                 <button
                   key={idx}
                   onClick={() => handleSendMessage(item.prompt)}
                   disabled={isLoading}
-                  className="px-2.5 py-1 rounded-full bg-slate-900 hover:bg-blue-950 text-slate-300 hover:text-cyan-300 border border-slate-700/80 hover:border-blue-700 text-[11px] whitespace-nowrap transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#121D36] hover:bg-[#172554] text-[#CDD4E2] hover:text-[#F5F5F0] border border-[#F5F5F0]/[0.1] text-[11px] whitespace-nowrap transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
                 >
                   {item.label}
                 </button>
               ))}
             </div>
 
-            {/* Input Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 handleSendMessage();
               }}
-              className="p-3 bg-[#080D18] border-t border-white/10 flex items-center gap-2 shrink-0"
+              className="p-3 bg-[#0B1221] border-t border-[#F5F5F0]/[0.1] flex items-center gap-2 shrink-0"
             >
               <input
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask about studies, skills, projects..."
+                placeholder="Ask a question..."
                 maxLength={1000}
                 disabled={isLoading}
-                className="flex-1 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-400 focus:outline-none rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 transition-colors"
+                className="flex-1 bg-[#121D36] border border-[#F5F5F0]/15 focus:border-[#8B5CF6] focus:outline-none rounded-lg px-3 py-2 text-xs text-[#F5F5F0] placeholder-[#94A3B8]"
               />
               <button
                 type="submit"
                 disabled={!inputText.trim() || isLoading}
-                className="p-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
+                className="p-2 rounded-lg bg-[#8B5CF6] hover:bg-[#7C3AED] disabled:opacity-40 text-[#F5F5F0] transition-colors cursor-pointer shrink-0"
                 aria-label="Send message"
               >
                 <Send className="w-3.5 h-3.5" />

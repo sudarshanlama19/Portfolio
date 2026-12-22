@@ -39,17 +39,17 @@ export const OwnerAuthModal: React.FC<OwnerAuthModalProps> = ({ onSuccess }) => 
       onClick={closeAuthModal}
     >
       <div
-        className="relative w-full max-w-md bg-[#0D1525] border border-blue-900/60 rounded-3xl p-6 sm:p-8 shadow-2xl text-slate-100"
+        className="relative w-full max-w-md bg-[#172554] border border-[#8B5CF6]/50 rounded-3xl p-6 sm:p-8 shadow-2xl text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-600/20 text-blue-400">
+            <div className="p-2 rounded-xl bg-[#8B5CF6]/25 text-[#A78BFA]">
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[11px] font-semibold tracking-wider uppercase text-blue-400">
+              <span className="text-[11px] font-semibold tracking-wider uppercase text-[#A78BFA]">
                 Security Verification
               </span>
               <h3 id="auth-modal-title" className="text-lg font-bold font-display text-white">
@@ -68,12 +68,12 @@ export const OwnerAuthModal: React.FC<OwnerAuthModalProps> = ({ onSuccess }) => 
 
         {/* Info */}
         <div className="my-5 space-y-3">
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
             Profile photo editing and layout positioning are locked to protect against unauthorized edits by visitors.
           </p>
 
-          <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-800/40 text-xs text-blue-300 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+          <div className="p-3 rounded-xl bg-[#0F172A] border border-[#8B5CF6]/40 text-xs text-purple-200 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
             <span>Enter your owner passkey to unlock editing mode on this device.</span>
           </div>
         </div>
@@ -93,18 +93,18 @@ export const OwnerAuthModal: React.FC<OwnerAuthModalProps> = ({ onSuccess }) => 
                   setPasskeyInput(e.target.value);
                   setErrorMsg('');
                 }}
-                placeholder="Enter passkey (e.g. sudarshan19)"
-                className="w-full px-4 py-2.5 pl-10 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                placeholder="Enter owner passkey"
+                className="w-full px-4 py-2.5 pl-10 rounded-xl bg-[#0B1221] border border-[#F5F5F0]/20 text-sm text-[#F5F5F0] placeholder-[#94A3B8] focus:outline-none focus:border-[#8B5CF6]"
               />
-              <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <KeyRound className="w-4 h-4 text-[#9AA6BD] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
-            <span className="text-[11px] text-slate-500 block mt-1">
-              Hint: Default passkey is <span className="font-mono text-blue-400">sudarshan19</span>
+            <span className="text-[11px] text-[#9AA6BD] block mt-1">
+              Authorized owner access only.
             </span>
           </div>
 
           {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-red-950/40 border border-red-800 text-red-300 text-xs flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-red-950/40 border border-red-800 text-red-200 text-xs flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
@@ -114,13 +114,13 @@ export const OwnerAuthModal: React.FC<OwnerAuthModalProps> = ({ onSuccess }) => 
             <button
               type="button"
               onClick={closeAuthModal}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#A8B3C8] hover:text-[#F5F5F0] transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-[#8B5CF6]/30 transition-all active:scale-95 cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Unlock as Sudarshan</span>

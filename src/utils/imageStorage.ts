@@ -2,6 +2,7 @@
  * Image storage & compression utility for transparent and standard profile photos.
  * Preserves alpha transparency (PNG) and optimizes file size to prevent quota limits.
  */
+import { apiUrl } from './api.ts';
 
 const STORAGE_KEY = 'sudarshan_custom_profile_photo';
 const DB_NAME = 'sudarshan_portfolio_db';
@@ -98,7 +99,7 @@ export async function saveProfilePhoto(dataUrl: string): Promise<boolean> {
 
   // 3. Sync to server backend
   try {
-    fetch('/api/upload-profile', {
+    fetch(apiUrl('/api/upload-profile'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ imageBase64: dataUrl }),
@@ -149,6 +150,6 @@ export async function resetProfilePhoto(): Promise<void> {
   } catch (_) {}
 
   try {
-    fetch('/api/upload-profile/reset', { method: 'POST' }).catch(() => {});
+    fetch(apiUrl('/api/upload-profile/reset'), { method: 'POST' }).catch(() => {});
   } catch (_) {}
 }

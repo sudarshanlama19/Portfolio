@@ -1,26 +1,27 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Code, Sparkles, Layout, BookOpen, Layers } from 'lucide-react';
+import { Code, Sparkles, Layout, Layers } from 'lucide-react';
 import { SKILLS_DATA } from '../data/portfolioData.ts';
-import { staggerContainer, staggerFast, fadeInSlideUp, defaultViewport } from './MotionWrappers.tsx';
+import { fadeInSlideUp, defaultViewport } from './MotionWrappers.tsx';
 
 export const Skills: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'web' | 'programming' | 'ai' | 'design'>('all');
 
-  const filteredSkills = filter === 'all'
-    ? SKILLS_DATA
-    : SKILLS_DATA.filter((s) => s.category === filter);
+  const filteredSkills =
+    filter === 'all'
+      ? SKILLS_DATA
+      : SKILLS_DATA.filter((s) => s.category === filter);
 
   const getCategoryIcon = (cat: string) => {
     switch (cat) {
       case 'web':
-        return <Layout className="w-4 h-4 text-cyan-400" />;
+        return <Layout className="w-4 h-4 text-[#B4A0FB]" />;
       case 'programming':
-        return <Code className="w-4 h-4 text-blue-400" />;
+        return <Code className="w-4 h-4 text-[#B4A0FB]" />;
       case 'ai':
-        return <Sparkles className="w-4 h-4 text-purple-400" />;
+        return <Sparkles className="w-4 h-4 text-[#B4A0FB]" />;
       default:
-        return <Layers className="w-4 h-4 text-emerald-400" />;
+        return <Layers className="w-4 h-4 text-[#B4A0FB]" />;
     }
   };
 
@@ -31,144 +32,139 @@ export const Skills: React.FC = () => {
       case 'programming':
         return 'Programming';
       case 'ai':
-        return 'AI & Productivity';
+        return 'AI & Workflows';
       default:
-        return 'Design & Styling';
+        return 'Tools';
     }
   };
 
+  const tabs = [
+    { id: 'all', label: 'All' },
+    { id: 'web', label: 'Web' },
+    { id: 'programming', label: 'Programming' },
+    { id: 'ai', label: 'AI' },
+    { id: 'design', label: 'Tools' },
+  ] as const;
+
   return (
-    <section id="skills" className="py-24 relative">
-      <div className="max-w-7xl mx-auto px-6 md:px-10">
+    <section id="skills" className="py-24 md:py-28 relative scroll-mt-10">
+      <div className="max-w-6xl mx-auto px-6 md:px-10">
+        {/* Section Header */}
         <motion.div
           initial="hidden"
           whileInView="visible"
           viewport={defaultViewport}
-          variants={staggerContainer}
+          variants={fadeInSlideUp}
+          className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12"
         >
-          {/* Section Header with Intersection-Observer Slide Up */}
-          <motion.div
-            className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12"
-            variants={fadeInSlideUp}
-            viewport={defaultViewport}
-          >
-            <div>
-              <span className="text-xs font-semibold tracking-widest uppercase text-blue-400 block mb-2">
-                Core Competencies & Stack
-              </span>
-              <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold font-display uppercase tracking-tight text-white">
-                TECHNICAL SKILLS & COMPETENCIES
-              </h2>
-              <div className="w-16 h-1 bg-blue-600 mt-4 rounded-full" />
-            </div>
+          <div>
+            <p className="text-sm font-medium text-[#B4A0FB] mb-2">
+              Technical stack
+            </p>
+            <h2 className="text-3xl sm:text-4xl font-display font-medium tracking-tight text-[#F5F5F0]">
+              Skills
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-[#A8B3C8] max-w-xl">
+              Tools and fundamentals I work with regularly as I study computer science and build web projects.
+            </p>
+          </div>
 
-            {/* Filter Tabs */}
-            <div className="flex items-center gap-1.5 p-1.5 bg-[#0D1525] rounded-xl border border-white/10 self-start md:self-auto overflow-x-auto max-w-full">
-              {[
-                { id: 'all', label: 'All' },
-                { id: 'web', label: 'Web' },
-                { id: 'programming', label: 'Programming' },
-                { id: 'ai', label: 'AI' },
-                { id: 'design', label: 'Design' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setFilter(tab.id as any)}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                    filter === tab.id
-                      ? 'bg-blue-600 text-white shadow-md'
-                      : 'text-slate-400 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </motion.div>
+          {/* Segmented filter tabs */}
+          <div className="flex items-center gap-1 p-1 bg-[#121D36] rounded-lg border border-[#F5F5F0]/[0.11] self-start md:self-auto overflow-x-auto max-w-full">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setFilter(tab.id)}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                  filter === tab.id
+                    ? 'bg-[#8B5CF6] text-[#F5F5F0]'
+                    : 'text-[#A8B3C8] hover:text-[#F5F5F0] hover:bg-[#F5F5F0]/[0.05]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </motion.div>
 
-          {/* Skills Grid with Intersection Observer Staggered Slide-Up */}
-          <motion.div
-            layout
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5"
-            variants={staggerFast}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.12, margin: '-20px 0px' }}
-          >
-            <AnimatePresence>
-              {filteredSkills.map((skill, index) => (
+        {/* Clean 2-column ledger on desktop with subtle purple hover highlight */}
+        <motion.div
+          layout
+          className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-2 border-t border-[#F5F5F0]/[0.11]"
+        >
+          <AnimatePresence mode="popLayout">
+            {filteredSkills.map((skill, index) => {
+              const filledSegments = Math.round((skill.percentage / 100) * 5);
+              return (
                 <motion.div
                   key={skill.name}
                   layout
-                  variants={fadeInSlideUp}
-                  initial="hidden"
-                  whileInView="visible"
-                  viewport={{ once: true, amount: 0.1 }}
-                  exit={{ opacity: 0, scale: 0.92 }}
-                  transition={{ duration: 0.4, delay: index * 0.04 }}
-                  className="p-5 rounded-2xl bg-[#0D1525]/90 border border-white/10 hover:border-blue-500/50 transition-all duration-300 hover:-translate-y-1 group flex flex-col justify-between"
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={defaultViewport}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.4, delay: index * 0.03, ease: [0.22, 1, 0.36, 1] }}
+                  className="group relative py-6 px-3 -mx-3 rounded-xl border-b border-[#F5F5F0]/[0.1] hover:bg-[#121D36]/55 hover:border-[#8B5CF6]/45 transition-all duration-200 hover:-translate-y-0.5"
                 >
-                  <div>
-                    {/* Category & Icon */}
-                    <div className="flex items-center justify-between mb-3.5">
-                      <div className="w-9 h-9 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center">
+                  <div className="flex items-start justify-between gap-4 mb-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-[#121D36] border border-[#F5F5F0]/[0.11] group-hover:border-[#8B5CF6]/55 group-hover:bg-[#172554] flex items-center justify-center shrink-0 transition-colors">
                         {getCategoryIcon(skill.category)}
-                      </div>
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-950/60 text-cyan-300 border border-cyan-800/40">
-                        {skill.level}
                       </span>
+                      <div className="min-w-0">
+                        <h3 className="text-base font-semibold text-[#F5F5F0] group-hover:text-[#C4B5FD] transition-colors truncate">
+                          {skill.name}
+                        </h3>
+                        <p className="text-xs text-[#9AA6BD]">
+                          {getCategoryLabel(skill.category)}
+                        </p>
+                      </div>
                     </div>
 
-                    {/* Skill Name */}
-                    <h3 className="text-base sm:text-lg font-bold font-display text-white mb-1.5 group-hover:text-blue-300 transition-colors">
-                      {skill.name}
-                    </h3>
-
-                    {/* Description */}
-                    <p className="text-xs text-slate-300 leading-relaxed font-sans">
-                      {skill.description}
-                    </p>
+                    <span className="font-mono text-sm font-medium text-[#F5F5F0] group-hover:text-[#C4B5FD] tabular-nums shrink-0 pt-0.5 transition-colors">
+                      {skill.percentage}%
+                    </span>
                   </div>
 
-                  {/* Clean Category Footer */}
-                  <div className="mt-5 pt-3 border-t border-white/5 flex items-center justify-between text-xs text-slate-400">
-                    <span>{getCategoryLabel(skill.category)}</span>
-                    <span className="text-emerald-400 font-medium">Active</span>
+                  <p className="text-sm text-[#A8B3C8] leading-relaxed mb-4 pl-11">
+                    {skill.description}
+                  </p>
+
+                  {/* Visual progress bar + subtle 5-step segment dots (stable & readable) */}
+                  <div className="pl-11 space-y-2">
+                    <div
+                      className="relative w-full h-1.5 rounded-full bg-[#172554]/90 overflow-hidden"
+                      role="progressbar"
+                      aria-valuenow={skill.percentage}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${skill.name} proficiency`}
+                    >
+                      <motion.div
+                        initial={{ scaleX: 0 }}
+                        whileInView={{ scaleX: skill.percentage / 100 }}
+                        viewport={defaultViewport}
+                        transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1], delay: index * 0.03 }}
+                        style={{ transformOrigin: 'left center' }}
+                        className="absolute inset-0 rounded-full bg-[#8B5CF6] group-hover:bg-[#A78BFA] transition-colors"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5" aria-hidden="true">
+                      {[1, 2, 3, 4, 5].map((dot) => (
+                        <span
+                          key={dot}
+                          className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                            dot <= filledSegments ? 'bg-[#A78BFA]' : 'bg-[#F5F5F0]/20'
+                          }`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 </motion.div>
-              ))}
-            </AnimatePresence>
-          </motion.div>
-
-          {/* Curriculum & Coding Focus Box with Intersection-Observer Slide Up */}
-          <motion.div
-            className="mt-10 p-5 rounded-2xl bg-blue-950/20 border border-blue-900/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs"
-            initial="hidden"
-            whileInView="visible"
-            viewport={defaultViewport}
-            variants={fadeInSlideUp}
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 text-cyan-400 flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white font-display">
-                  Undergraduate Curriculum & Practical Coding Focus
-                </h4>
-                <p className="text-xs text-slate-400 font-sans mt-0.5">
-                  Purbanchal University affiliated Bachelor in Information Technology (BIT) Semester 1 coursework in C, digital logic, and modern web frameworks.
-                </p>
-              </div>
-            </div>
-
-            <a
-              href="#projects"
-              className="px-4 py-2 bg-blue-600/30 hover:bg-blue-600 border border-blue-500/40 text-blue-200 hover:text-white rounded-xl text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              View Featured Work
-            </a>
-          </motion.div>
+              );
+            })}
+          </AnimatePresence>
         </motion.div>
       </div>
     </section>

@@ -1,148 +1,83 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Flag, Sparkles, Compass, MapPin } from 'lucide-react';
+import { MapPin, ArrowUpRight } from 'lucide-react';
 import { JOURNEY_DATA } from '../data/portfolioData.ts';
-import { staggerContainer, fadeInSlideUp, fadeInScale } from './MotionWrappers.tsx';
+import { fadeInSlideUp, defaultViewport } from './MotionWrappers.tsx';
 
 export const Journey: React.FC = () => {
   return (
-    <section id="journey" className="py-24 relative">
-      <div className="max-w-7xl mx-auto px-6 md:px-10">
+    <section id="journey" className="py-24 md:py-28 relative scroll-mt-10">
+      <div className="max-w-6xl mx-auto px-6 md:px-10">
         <motion.div
           initial="hidden"
           whileInView="visible"
-          viewport={{ once: true, amount: 0.15 }}
-          variants={staggerContainer}
+          viewport={defaultViewport}
+          variants={fadeInSlideUp}
+          className="max-w-2xl mb-14"
         >
-          {/* Section Header */}
-          <motion.div className="mb-14" variants={fadeInSlideUp}>
-            <span className="text-xs font-semibold tracking-widest uppercase text-blue-400 block mb-2">
-              Timeline of Milestones & Learning
-            </span>
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold font-display uppercase tracking-tight text-white">
-              MY JOURNEY & MILESTONES
-            </h2>
-            <div className="w-16 h-1 bg-blue-600 mt-4 rounded-full" />
-          </motion.div>
-
-          {/* Storytelling Timeline */}
-          <div className="relative">
-            {/* Central vertical track for desktop */}
-            <div className="hidden md:block absolute left-1/2 top-4 bottom-4 w-0.5 bg-gradient-to-b from-blue-500 via-cyan-500 to-transparent -translate-x-1/2" />
-
-            {/* Items */}
-            <motion.div className="space-y-10" variants={staggerContainer}>
-              {JOURNEY_DATA.map((milestone, index) => {
-                const isEven = index % 2 === 0;
-
-                return (
-                  <motion.div
-                    key={index}
-                    variants={fadeInSlideUp}
-                    className={`relative flex flex-col md:flex-row items-center ${
-                      isEven ? 'md:flex-row-reverse' : ''
-                    }`}
-                  >
-                    {/* Left / Right Card */}
-                    <div className="w-full md:w-1/2 md:px-8">
-                      <div
-                        className={`p-6 sm:p-7 rounded-3xl bg-[#0D1525] border transition-all duration-300 shadow-xl ${
-                          milestone.highlight
-                            ? 'border-blue-500/70 shadow-blue-900/30'
-                            : 'border-white/10 hover:border-blue-500/30'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-3">
-                          <span className="text-xl sm:text-2xl font-bold font-display text-cyan-400">
-                            {milestone.year}
-                          </span>
-                          {milestone.highlight && (
-                            <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-600 text-white flex items-center gap-1.5 shadow-sm">
-                              <Sparkles className="w-3.5 h-3.5" />
-                              Current Focus
-                            </span>
-                          )}
-                        </div>
-
-                        {milestone.mapUrl ? (
-                          <div className="mb-2">
-                            <a
-                              href={milestone.mapUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-base sm:text-lg font-bold font-display text-white hover:text-cyan-300 transition-colors inline-flex items-center gap-1.5 group/m cursor-pointer"
-                              title={`Open in Google Maps: ${milestone.address || milestone.title}`}
-                            >
-                              <span className="group-hover/m:underline underline-offset-4 decoration-cyan-400">
-                                {milestone.title}
-                              </span>
-                              <MapPin className="w-4 h-4 text-cyan-400 shrink-0 group-hover/m:-translate-y-0.5 transition-transform" />
-                            </a>
-                            {milestone.address && (
-                              <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
-                                <span className="text-cyan-400 font-medium">Maps:</span> {milestone.address}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <h3 className="text-base sm:text-lg font-bold font-display text-white mb-2">
-                            {milestone.title}
-                          </h3>
-                        )}
-
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
-                          {milestone.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Center Node Dot */}
-                    <div className="relative flex items-center justify-center my-3 md:my-0">
-                      <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center text-white z-10 shadow-lg ${
-                          milestone.highlight
-                            ? 'bg-blue-600 ring-4 ring-blue-500/30 shadow-[0_0_20px_rgba(59,130,246,0.6)]'
-                            : 'bg-slate-900 border-2 border-blue-500/50 text-blue-400'
-                        }`}
-                      >
-                        <Flag className="w-4 h-4" />
-                      </div>
-                    </div>
-
-                    {/* Empty counterpart for balance on desktop */}
-                    <div className="hidden md:block w-1/2 md:px-8" />
-                  </motion.div>
-                );
-              })}
-            </motion.div>
-          </div>
-
-          {/* Forward Looking Vision Banner */}
-          <motion.div
-            className="mt-16 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-blue-950/40 via-[#0D1525] to-blue-950/30 border border-blue-800/40 flex flex-col md:flex-row items-center justify-between gap-6"
-            variants={fadeInScale}
-          >
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-1.5">
-                <Compass className="w-4 h-4" />
-                <span>Next Horizon & Ambition</span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-bold font-display text-white">
-                Full-Stack Software Engineering & Advanced AI Systems
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-xl font-sans leading-relaxed">
-                Deepening knowledge in data structures, algorithms, modern full-stack web platforms, and practical artificial intelligence applications.
-              </p>
-            </div>
-
-            <a
-              href="#contact"
-              className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider transition-all whitespace-nowrap shadow-lg shadow-blue-600/30"
-            >
-              Get In Touch
-            </a>
-          </motion.div>
+          <p className="text-sm font-medium text-[#B4A0FB] mb-2">
+            So far
+          </p>
+          <h2 className="text-3xl sm:text-4xl font-display font-medium tracking-tight text-[#F5F5F0]">
+            Journey
+          </h2>
+          <p className="mt-3 text-sm sm:text-base text-[#A8B3C8]">
+            Key steps along the way from school projects to studying IT and building on the web.
+          </p>
         </motion.div>
+
+        {/* Quiet horizontal/stacked hairline index contrasting with Education's vertical storytelling */}
+        <div className="divide-y divide-[#F5F5F0]/[0.1] border-y border-[#F5F5F0]/[0.1]">
+          {JOURNEY_DATA.map((milestone, index) => (
+            <motion.div
+              key={index}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={defaultViewport}
+              transition={{ duration: 0.48, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }}
+              className="py-7 px-3 -mx-3 rounded-xl hover:bg-[#121D36]/45 transition-colors grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-8 items-baseline"
+            >
+              <div className="md:col-span-2 flex items-center gap-3">
+                <span className="font-mono text-xs text-[#B4A0FB] tabular-nums">
+                  {milestone.year}
+                </span>
+                {milestone.highlight && (
+                  <span className="text-[11px] font-medium text-[#F5F5F0]">
+                    · Current
+                  </span>
+                )}
+              </div>
+
+              <div className="md:col-span-4">
+                {milestone.mapUrl ? (
+                  <a
+                    href={milestone.mapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-start gap-1.5 text-base font-medium text-[#F5F5F0] hover:text-[#C4B5FD] transition-colors group"
+                  >
+                    <span>{milestone.title}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 mt-1 shrink-0 opacity-75 group-hover:opacity-100" />
+                  </a>
+                ) : (
+                  <h3 className="text-base font-medium text-[#F5F5F0]">
+                    {milestone.title}
+                  </h3>
+                )}
+                {milestone.address && (
+                  <p className="mt-1 text-xs text-[#9AA6BD] flex items-center gap-1">
+                    <MapPin className="w-3 h-3 shrink-0 text-[#B4A0FB]" />
+                    <span className="truncate">{milestone.address}</span>
+                  </p>
+                )}
+              </div>
+
+              <p className="md:col-span-6 text-sm text-[#A8B3C8] leading-relaxed">
+                {milestone.description}
+              </p>
+            </motion.div>
+          ))}
+        </div>
       </div>
     </section>
   );

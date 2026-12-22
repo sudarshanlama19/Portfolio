@@ -1,5 +1,6 @@
 import emailjs from '@emailjs/browser';
 import { PERSONAL_INFO } from '../data/portfolioData.ts';
+import { apiUrl } from './api.ts';
 
 export interface EmailData {
   name: string;
@@ -16,26 +17,50 @@ export interface EmailJSConfig {
 
 const STORAGE_KEY = 'sudarshan_emailjs_config';
 
+function isValidEmailJSValue(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  // Real EmailJS IDs/keys are alphanumeric strings longer than 4 chars and never purely numeric placeholders
+  return trimmed.length >= 5 && !/^\d+$/.test(trimmed);
+}
+
 export function getEmailJSConfig(): EmailJSConfig {
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (_) {}
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            serviceId: isValidEmailJSValue(parsed.serviceId) ? parsed.serviceId.trim() : '',
+            templateId: isValidEmailJSValue(parsed.templateId) ? parsed.templateId.trim() : '',
+            publicKey: isValidEmailJSValue(parsed.publicKey) ? parsed.publicKey.trim() : '',
+          };
+        }
+      }
+    } catch {
+      // Ignore unavailable/corrupt localStorage
     }
   }
 
+  const envService = import.meta.env.VITE_EMAILJS_SERVICE_ID as string | undefined;
+  const envTemplate = import.meta.env.VITE_EMAILJS_TEMPLATE_ID as string | undefined;
+  const envPublic = import.meta.env.VITE_EMAILJS_PUBLIC_KEY as string | undefined;
+
   return {
-    serviceId: (import.meta.env.VITE_EMAILJS_SERVICE_ID as string) || '',
-    templateId: (import.meta.env.VITE_EMAILJS_TEMPLATE_ID as string) || '',
-    publicKey: (import.meta.env.VITE_EMAILJS_PUBLIC_KEY as string) || '',
+    serviceId: isValidEmailJSValue(envService) ? envService.trim() : '',
+    templateId: isValidEmailJSValue(envTemplate) ? envTemplate.trim() : '',
+    publicKey: isValidEmailJSValue(envPublic) ? envPublic.trim() : '',
   };
 }
 
 export function saveEmailJSConfig(config: EmailJSConfig): void {
   if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // Ignore unavailable localStorage
+    }
   }
 }
 
@@ -80,7 +105,7 @@ export async function sendEmailWithEmailJS(data: EmailData, config?: EmailJSConf
 
   // 2. Fallback: Local Server Route Handler /api/contact
   try {
-    const res = await fetch('/api/contact', {
+    const res = await fetch(apiUrl('/api/contact'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),

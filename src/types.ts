@@ -11,10 +11,14 @@ export interface Project {
   features: string[];
   readingTime?: string;
   estimatedMinutes?: number;
+  category: string;
+  tags?: string[];
 }
 
 export interface EducationItem {
   id: string;
+  chapter: string;
+  chapterTitle: string;
   period: string;
   institution: string;
   degree: string;
@@ -26,11 +30,23 @@ export interface EducationItem {
   mapUrl?: string;
 }
 
+export interface CertificateItem {
+  id: string;
+  title: string;
+  issuer: string;
+  date: string;
+  status: string;
+  summary: string;
+  topics: string[];
+}
+
 export interface SkillItem {
   name: string;
   category: 'web' | 'programming' | 'ai' | 'design';
   level: string;
   description: string;
+  percentage: number;
+  masteryTier?: string;
 }
 
 export interface JourneyMilestone {

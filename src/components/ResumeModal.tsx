@@ -17,6 +17,7 @@ import {
   FileText
 } from 'lucide-react';
 import { PERSONAL_INFO } from '../data/portfolioData.ts';
+import { GAMEHUB_URL } from '../config/siteConfig.ts';
 
 interface ResumeModalProps {
   isOpen: boolean;
@@ -155,7 +156,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
             <div style="margin-bottom: 8px;">
               <div class="item-row">
                 <span style="font-weight: bold; color: #0f172a;">GameHub Arcade — Interactive Web Gaming Platform</span>
-                <span style="font-size: 9.5pt; color: #2563eb;">Live: gamehub-4909.ai.studio</span>
+                ${GAMEHUB_URL ? `<span style="font-size: 9.5pt; color: #5b21b6;">Live: ${GAMEHUB_URL.replace(/^https?:\/\//, '')}</span>` : ''}
               </div>
               <div style="font-size: 9.5pt; color: #475569; margin-bottom: 2px;">
                 Technologies: HTML5 Canvas, JavaScript ES6+, Tailwind CSS, Responsive Game Loops, Vite
@@ -228,14 +229,14 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
             {/* Top Modal Controls Bar */}
             <div className="flex items-center justify-between p-4 sm:p-5 bg-[#080D18] border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400">
+                <div className="p-2 rounded-xl bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 text-[#A78BFA]">
                   <FileText className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 id="resume-title" className="text-base sm:text-lg font-bold text-white">
                     Sudarshan Lama — Official Curriculum Vitae
                   </h3>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-[#9AA6BD]">
                     PDF Document • Updated 2026 AD • Kathmandu, Nepal
                   </span>
                 </div>
@@ -244,7 +245,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
               <div className="flex items-center gap-2">
                 <button
                   onClick={handlePrintOrDownloadPDF}
-                  className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/30 active:scale-95 cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-[#8B5CF6] hover:bg-[#7C3AED] text-[#F5F5F0] rounded-xl text-xs font-bold transition-all shadow-md shadow-[#8B5CF6]/30 active:scale-95 cursor-pointer"
                   title="Download / Print PDF"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -254,7 +255,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
                 <button
                   onClick={handlePrintOrDownloadPDF}
-                  className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="p-2 sm:px-3 sm:py-2 rounded-xl bg-[#121D36] hover:bg-[#172554] text-[#CDD4E2] hover:text-[#F5F5F0] border border-[#F5F5F0]/15 text-xs font-semibold transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
                   title="Print Résumé"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -263,7 +264,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
                 <button
                   onClick={onClose}
-                  className="p-2 rounded-xl bg-slate-800/80 hover:bg-red-950/60 hover:text-red-300 text-slate-400 transition-colors cursor-pointer"
+                  className="p-2 rounded-xl bg-[#121D36] hover:bg-red-950/60 hover:text-red-200 text-[#A8B3C8] border border-[#F5F5F0]/12 transition-colors cursor-pointer"
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
@@ -436,15 +437,17 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
                       <h5 className="font-bold text-white text-sm sm:text-base">
                         GameHub Arcade — Interactive Web Gaming Platform
                       </h5>
-                      <a
-                        href="https://gamehub-4909.ai.studio"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-cyan-300 hover:underline flex items-center gap-1"
-                      >
-                        <span>Live Site</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                      {GAMEHUB_URL && (
+                        <a
+                          href={GAMEHUB_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-[#B4A0FB] hover:underline flex items-center gap-1"
+                        >
+                          <span>Live Site</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
                     <p className="text-xs text-slate-300 mb-2">
                       Built a multi-game browser arcade platform utilizing HTML5 Canvas 2D game loops, particle physics, responsive controls, and high-framerate rendering.
@@ -517,19 +520,19 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ isOpen, onClose }) => 
 
             {/* Bottom Modal Actions */}
             <div className="p-4 sm:p-5 bg-[#080D18] border-t border-white/10 flex items-center justify-between shrink-0">
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-[#9AA6BD]">
                 Print dialog supports "Save as PDF" on all major browsers.
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={onClose}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#121D36] hover:bg-[#172554] text-[#CDD4E2] border border-[#F5F5F0]/15 text-xs font-semibold cursor-pointer"
                 >
                   Close
                 </button>
                 <button
                   onClick={handlePrintOrDownloadPDF}
-                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md shadow-blue-600/30 cursor-pointer"
+                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-[#8B5CF6] hover:bg-[#7C3AED] text-[#F5F5F0] text-xs font-semibold cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download / Print PDF</span>

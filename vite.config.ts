@@ -1,12 +1,34 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+function injectSiteUrlMeta(): Plugin {
+  return {
+    name: 'inject-site-url-meta',
+    transformIndexHtml(html) {
+      const raw = (process.env.VITE_SITE_URL || process.env.SITE_URL || '').trim();
+      if (!raw) return html;
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return html;
+        const origin = parsed.toString().replace(/\/+$/, '');
+        const tags = [
+          `<link rel="canonical" href="${origin}/" />`,
+          `<meta property="og:url" content="${origin}/" />`,
+        ].join('\n    ');
+        return html.replace('</head>', `    ${tags}\n  </head>`);
+      } catch {
+        return html;
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    base: '/Portfolio/',
-    plugins: [react(), tailwindcss()],
+    base: process.env.BASE_PATH || './',
+    plugins: [react(), tailwindcss(), injectSiteUrlMeta()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

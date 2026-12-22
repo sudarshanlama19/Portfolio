@@ -6,43 +6,34 @@ export const CustomCursor: React.FC = () => {
   const [isHovered, setIsHovered] = useState(false);
   const [isClicked, setIsClicked] = useState(false);
 
-  // Smooth springs for fluid trailing cursor effect
-  const cursorX = useSpring(-100, { stiffness: 500, damping: 28 });
-  const cursorY = useSpring(-100, { stiffness: 500, damping: 28 });
-
-  const ringX = useSpring(-100, { stiffness: 220, damping: 22 });
-  const ringY = useSpring(-100, { stiffness: 220, damping: 22 });
+  const cursorX = useSpring(-100, { stiffness: 600, damping: 32 });
+  const cursorY = useSpring(-100, { stiffness: 600, damping: 32 });
+  const ringX = useSpring(-100, { stiffness: 260, damping: 26 });
+  const ringY = useSpring(-100, { stiffness: 260, damping: 26 });
 
   useEffect(() => {
-    // Only enable custom cursor on devices that support fine pointer hover (e.g. mice)
-    const isFinePointer = window.matchMedia('(pointer: fine)').matches;
-    if (!isFinePointer) return;
+    const isFinePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!isFinePointer || prefersReduced) return;
 
     const handleMouseMove = (e: MouseEvent) => {
       cursorX.set(e.clientX);
       cursorY.set(e.clientY);
       ringX.set(e.clientX);
       ringY.set(e.clientY);
-      if (!isVisible) setIsVisible(true);
-    };
-
-    const handleMouseLeave = () => {
-      setIsVisible(false);
-    };
-
-    const handleMouseEnter = () => {
       setIsVisible(true);
     };
 
+    const handleMouseLeave = () => setIsVisible(false);
+    const handleMouseEnter = () => setIsVisible(true);
     const handleMouseDown = () => setIsClicked(true);
     const handleMouseUp = () => setIsClicked(false);
 
-    // Detect hovered interactive elements
     const handleMouseOver = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
       const isInteractive = Boolean(
-        target.closest('a, button, input, textarea, select, [role="button"], [data-cursor="pointer"], .cursor-pointer')
+        target.closest('a, button, input, textarea, select, [role="button"], .cursor-pointer')
       );
       setIsHovered(isInteractive);
     };
@@ -62,36 +53,31 @@ export const CustomCursor: React.FC = () => {
       window.removeEventListener('mouseup', handleMouseUp);
       document.removeEventListener('mouseover', handleMouseOver);
     };
-  }, [cursorX, cursorY, ringX, ringY, isVisible]);
+  }, [cursorX, cursorY, ringX, ringY]);
 
   if (!isVisible) return null;
 
   return (
-    <div className="hidden md:block pointer-events-none fixed inset-0 z-[99999] overflow-hidden select-none">
-      {/* Central Cursor Dot */}
+    <div className="hidden md:block pointer-events-none fixed inset-0 z-[9999] overflow-hidden select-none" aria-hidden="true">
       <motion.div
-        className="fixed top-0 left-0 w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)] -translate-x-1/2 -translate-y-1/2"
+        className="fixed top-0 left-0 w-1.5 h-1.5 rounded-full bg-[#A78BFA] -translate-x-1/2 -translate-y-1/2"
         style={{
           x: cursorX,
           y: cursorY,
-          scale: isClicked ? 0.6 : isHovered ? 1.4 : 1,
+          scale: isClicked ? 0.65 : isHovered ? 1.15 : 1,
         }}
-        transition={{ duration: 0.1 }}
       />
-
-      {/* Trailing Outer Ring */}
       <motion.div
         className={`fixed top-0 left-0 rounded-full border -translate-x-1/2 -translate-y-1/2 transition-colors duration-200 ${
           isHovered
-            ? 'w-10 h-10 border-cyan-400/80 bg-cyan-500/10 shadow-[0_0_15px_rgba(6,182,212,0.3)]'
-            : 'w-7 h-7 border-blue-400/50 bg-blue-500/5'
+            ? 'w-9 h-9 border-[#8B5CF6]/70 bg-[#8B5CF6]/[0.08]'
+            : 'w-6 h-6 border-[#F5F5F0]/30 bg-transparent'
         }`}
         style={{
           x: ringX,
           y: ringY,
-          scale: isClicked ? 0.8 : isHovered ? 1.25 : 1,
+          scale: isClicked ? 0.86 : isHovered ? 1.12 : 1,
         }}
-        transition={{ duration: 0.15 }}
       />
     </div>
   );

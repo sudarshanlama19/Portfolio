@@ -1,170 +1,203 @@
-import React from 'react';
-import { motion } from 'framer-motion';
-import { GraduationCap, Award, Calendar, CheckCircle, School, Sparkles, BookOpen, MapPin, ExternalLink } from 'lucide-react';
+import React, { useRef } from 'react';
+import { motion, useScroll, useTransform, useSpring, useReducedMotion } from 'framer-motion';
+import { MapPin, ArrowUpRight } from 'lucide-react';
 import { EDUCATION_DATA } from '../data/portfolioData.ts';
-import { staggerContainer, fadeInSlideUp } from './MotionWrappers.tsx';
+import type { EducationItem } from '../types.ts';
+
+interface ChapterProps {
+  item: EducationItem;
+  index: number;
+  prefersReduced: boolean | null;
+}
+
+const EducationChapter: React.FC<ChapterProps> = ({ item, index, prefersReduced }) => {
+  const chapterRef = useRef<HTMLElement>(null);
+
+  const { scrollYProgress } = useScroll({
+    target: chapterRef,
+    offset: ['start 90%', 'end 20%'],
+  });
+
+  const numberY = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [26, -22]);
+  const contentOpacity = useTransform(
+    scrollYProgress,
+    [0, 0.2, 0.85, 1],
+    prefersReduced ? [1, 1, 1, 1] : [0.55, 1, 1, 0.85]
+  );
+
+  const isCurrent = item.period === 'Current';
+
+  return (
+    <article
+      ref={chapterRef}
+      className="relative grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-10 py-14 md:py-20 pl-10 md:pl-0"
+    >
+      {/* Timeline Node */}
+      <div
+        className="absolute left-0 md:left-1/3 md:-translate-x-1/2 top-16 md:top-22 flex items-center justify-center z-10"
+        aria-hidden="true"
+      >
+        <span
+          className={`block w-3 h-3 rounded-full border-2 transition-colors ${
+            isCurrent
+              ? 'bg-[#8B5CF6] border-[#8B5CF6] ring-4 ring-[#8B5CF6]/20'
+              : 'bg-[#0B1221] border-[#8B5CF6]'
+          }`}
+        />
+      </div>
+
+      {/* Left Column: Chapter Numeral & Date with Subtle Scroll Parallax */}
+      <div className="md:col-span-4 md:pr-12 md:text-right">
+        <motion.div style={{ y: numberY }} className="will-change-transform">
+          <span className="font-mono text-xs tracking-wider text-[#A78BFA] block mb-2">
+            Chapter {item.chapter}
+          </span>
+          <span className="font-display text-3xl sm:text-4xl font-medium text-[#F5F5F0] tabular-nums block leading-none">
+            {item.year}
+          </span>
+          <span className="text-xs text-[#9AA6BD] block mt-2">
+            {item.period}
+            {item.status ? ` · ${item.status}` : ''}
+          </span>
+        </motion.div>
+      </div>
+
+      {/* Right Column: Editorial Chapter Narrative */}
+      <motion.div
+        style={{ opacity: contentOpacity }}
+        initial={prefersReduced ? undefined : { opacity: 0, y: 24 }}
+        whileInView={prefersReduced ? undefined : { opacity: 1, y: 0 }}
+        viewport={{ once: false, amount: 'some' }}
+        transition={{ duration: 0.6, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }}
+        className="md:col-span-8 md:pl-12 will-change-transform"
+      >
+        <p className="text-xs font-medium text-[#B4A0FB] mb-2">
+          {item.chapterTitle}
+        </p>
+
+        <h3 className="text-2xl sm:text-3xl font-display font-medium text-[#F5F5F0] tracking-tight leading-snug">
+          {item.institution}
+        </h3>
+
+        <p className="mt-1.5 text-base text-[#CDD4E2]">
+          {item.degree}
+        </p>
+
+        {/* Quiet unboxed metadata line: GPA & Location */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-5 pb-5 border-b border-[#F5F5F0]/[0.11] text-sm">
+          {item.gpa && (
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs text-[#9AA6BD]">GPA</span>
+              <span className="font-mono text-base font-medium text-[#F5F5F0] tabular-nums">
+                {item.gpa}
+              </span>
+            </div>
+          )}
+
+          {item.gpa && item.address && (
+            <span className="text-[#F5F5F0]/30" aria-hidden="true">·</span>
+          )}
+
+          {item.address && item.mapUrl && (
+            <a
+              href={item.mapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-[#A8B3C8] hover:text-[#F5F5F0] transition-colors group"
+              title={`Open on Google Maps: ${item.address}`}
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#B4A0FB] shrink-0" />
+              <span className="group-hover:underline underline-offset-4">{item.address}</span>
+              <ArrowUpRight className="w-3 h-3 opacity-75 group-hover:opacity-100" />
+            </a>
+          )}
+        </div>
+
+        {/* Highlights */}
+        <ul className="mt-5 space-y-2.5 text-sm sm:text-[15px] text-[#C5CCDC] leading-relaxed max-w-2xl">
+          {item.highlights.map((highlight, hIdx) => (
+            <li key={hIdx} className="flex items-start gap-3">
+              <span className="w-1 h-1 rounded-full bg-[#8B5CF6] mt-2.5 shrink-0" aria-hidden="true" />
+              <span>{highlight}</span>
+            </li>
+          ))}
+        </ul>
+      </motion.div>
+    </article>
+  );
+};
 
 export const Education: React.FC = () => {
+  const sectionRef = useRef<HTMLElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const prefersReduced = useReducedMotion();
+
+  const { scrollYProgress } = useScroll({
+    target: timelineRef,
+    offset: ['start 75%', 'end 65%'],
+  });
+
+  const smoothLineScale = useSpring(scrollYProgress, {
+    stiffness: 110,
+    damping: 26,
+    restDelta: 0.001,
+  });
+
   return (
-    <section id="education" className="py-24 relative bg-[#090F1C]/60">
-      <div className="max-w-7xl mx-auto px-6 md:px-10">
+    <section
+      id="education"
+      ref={sectionRef}
+      className="py-24 md:py-32 relative bg-[#0F182D] border-y border-[#F5F5F0]/[0.06] scroll-mt-10"
+    >
+      <div className="max-w-6xl mx-auto px-6 md:px-10">
+        {/* Section Header */}
         <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.15 }}
-          variants={staggerContainer}
+          initial={prefersReduced ? undefined : { opacity: 0, y: 20 }}
+          whileInView={prefersReduced ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: false, amount: 'some' }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          className="max-w-2xl mb-12 md:mb-16"
         >
-          {/* Section Header */}
-          <motion.div className="mb-14" variants={fadeInSlideUp}>
-            <span className="text-xs font-semibold tracking-widest uppercase text-blue-400 block mb-2">
-              Academic Journey & Credentials
-            </span>
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold font-display uppercase tracking-tight text-white">
-              EDUCATION & CERTIFICATIONS
-            </h2>
-            <div className="w-16 h-1 bg-blue-600 mt-4 rounded-full" />
-          </motion.div>
-
-          {/* Timeline Container with Staggered Entrance */}
-          <motion.div
-            className="relative border-l-2 border-blue-600/30 ml-4 md:ml-8 pl-6 md:pl-10 space-y-10"
-            variants={staggerContainer}
-          >
-            {EDUCATION_DATA.map((item) => {
-              const isCurrent = item.period === 'Current';
-              const isCert = item.period === 'Certification';
-
-              return (
-                <motion.div
-                  key={item.id}
-                  variants={fadeInSlideUp}
-                  className="relative group"
-                >
-                  {/* Timeline Node Icon */}
-                  <div
-                    className={`absolute -left-[35px] md:-left-[51px] top-1.5 w-8 md:w-10 h-8 md:h-10 rounded-full flex items-center justify-center transition-transform group-hover:scale-110 ${
-                      isCurrent
-                        ? 'bg-blue-600 text-white ring-4 ring-blue-500/20 shadow-[0_0_15px_rgba(59,130,246,0.5)]'
-                        : isCert
-                        ? 'bg-purple-950/80 border-2 border-purple-500/70 text-purple-300'
-                        : 'bg-slate-900 border-2 border-blue-500/50 text-blue-400'
-                    }`}
-                  >
-                    {isCert ? (
-                      <Award className="w-4 md:w-5 h-4 md:h-5 text-purple-300" />
-                    ) : (
-                      <GraduationCap className="w-4 md:w-5 h-4 md:h-5" />
-                    )}
-                  </div>
-
-                  {/* Card Container */}
-                  <div className={`p-6 md:p-8 rounded-3xl bg-[#0D1525] border transition-all duration-300 shadow-xl ${
-                    isCert ? 'border-purple-800/40 hover:border-purple-500/50' : 'border-white/10 hover:border-blue-500/40'
-                  }`}>
-                    {/* Top Header inside Card */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                      <div className="flex items-center gap-2">
-                        <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${
-                          isCert
-                            ? 'bg-purple-950/60 text-purple-300 border-purple-800/50'
-                            : 'bg-blue-950/60 text-blue-300 border-blue-800/40'
-                        }`}>
-                          {item.period}
-                        </span>
-                        {item.status && (
-                          <span className={`text-xs font-medium flex items-center gap-1.5 ${
-                            isCert ? 'text-purple-300' : 'text-emerald-400'
-                          }`}>
-                            <span className={`w-2 h-2 rounded-full ${isCert ? 'bg-purple-400' : 'bg-emerald-400 animate-pulse'}`} />
-                            {item.status}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs font-mono text-slate-400">
-                        <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{item.year}</span>
-                      </div>
-                    </div>
-
-                    {/* Degree & Institution */}
-                    <h3 className="text-xl sm:text-2xl font-bold font-display text-white mb-1">
-                      {item.degree}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-blue-300 font-medium mb-2">
-                      {isCert ? (
-                        <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
-                      ) : (
-                        <School className="w-4 h-4 text-blue-400 shrink-0" />
-                      )}
-                      {item.mapUrl ? (
-                        <a
-                          href={item.mapUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 hover:text-cyan-300 transition-colors group/map cursor-pointer"
-                          title={`Open in Google Maps: ${item.address || item.institution}`}
-                        >
-                          <span className="font-semibold group-hover/map:underline underline-offset-4 decoration-cyan-400">
-                            {item.institution}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-blue-950/80 border border-blue-800/40 text-cyan-300 group-hover/map:bg-blue-600 group-hover/map:text-white group-hover/map:border-cyan-400 transition-all">
-                            <MapPin className="w-3 h-3 text-cyan-400 group-hover/map:text-white" />
-                            <span>Google Maps</span>
-                            <ExternalLink className="w-2.5 h-2.5 opacity-70 group-hover/map:opacity-100" />
-                          </span>
-                        </a>
-                      ) : (
-                        <span>{item.institution}</span>
-                      )}
-                    </div>
-
-                    {/* Address linking directly to Google Maps */}
-                    {item.address && (
-                      <div className="mb-4">
-                        <a
-                          href={item.mapUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-cyan-300 transition-colors group/addr"
-                          title={`View location on Google Maps: ${item.address}`}
-                        >
-                          <MapPin className="w-3.5 h-3.5 text-blue-400 group-hover/addr:text-cyan-300 shrink-0" />
-                          <span className="group-hover/addr:underline underline-offset-2">{item.address}</span>
-                        </a>
-                      </div>
-                    )}
-
-                    {/* GPA Metric if present */}
-                    {item.gpa && (
-                      <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 mb-4">
-                        <Award className="w-4 h-4 text-amber-400" />
-                        <span className="text-xs text-slate-300">Achieved GPA:</span>
-                        <span className="text-sm font-bold font-mono text-amber-300 tabular-nums">
-                          {item.gpa}
-                        </span>
-                        {item.gpa === '3.62' && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-800/50">
-                            Distinction
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Key Highlights */}
-                    <div className="space-y-1.5 pt-2 border-t border-white/5">
-                      {item.highlights.map((highlight, hIdx) => (
-                        <div key={hIdx} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-300">
-                          <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                          <span>{highlight}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </motion.div>
+          <p className="text-sm font-medium text-[#B4A0FB] mb-2">
+            Academic path
+          </p>
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-display font-medium tracking-tight text-[#F5F5F0]">
+            Education
+          </h2>
+          <p className="mt-4 text-sm sm:text-base text-[#A8B3C8] leading-relaxed">
+            A look through the schools and studies that shaped how I approach technology and problem solving.
+          </p>
         </motion.div>
+
+        {/* Scroll-Driven Storytelling Timeline */}
+        <div ref={timelineRef} className="relative">
+          {/* Base vertical hairline rail */}
+          <div
+            className="absolute left-[5px] md:left-1/3 md:-translate-x-1/2 top-16 bottom-16 w-px bg-[#F5F5F0]/[0.12]"
+            aria-hidden="true"
+          />
+
+          {/* Animated purple progress rail drawn on scroll */}
+          <motion.div
+            style={{
+              scaleY: prefersReduced ? 1 : smoothLineScale,
+              transformOrigin: 'top center',
+            }}
+            className="absolute left-[5px] md:left-1/3 md:-translate-x-1/2 top-16 bottom-16 w-px bg-[#8B5CF6] will-change-transform"
+            aria-hidden="true"
+          />
+
+          <div className="divide-y divide-[#F5F5F0]/[0.06]">
+            {EDUCATION_DATA.map((item, index) => (
+              <EducationChapter
+                key={item.id}
+                item={item}
+                index={index}
+                prefersReduced={prefersReduced}
+              />
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );
